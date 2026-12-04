@@ -1,6 +1,6 @@
 ---
 name: sciverse
-description: Retrieve academic paper, book, author, source, and patent metadata from Sciverse. Use search_metadata with canonical filters and sort, semantic_search for paper chunks, read_content for papers, books, or patents, and get_resource for paper images.
+description: Retrieve academic papers, books, authors, sources, and patents from Sciverse. Prefer unified search (default compact profile with smart routing), use search_metadata for complex filters/cursor paging, semantic_search for raw paper chunks, read_content for full text, and get_resource for paper images.
 ---
 
 # Sciverse
@@ -23,12 +23,12 @@ tool protocol. Keep answers grounded in returned `doc_id`, title, and excerpts.
 
 ## Default Workflow
 
-1. For ambiguous field names or enum values, call `list_catalog` first.
-2. For natural-language paper research questions, start with `semantic_search`.
-3. For structured discovery, use `search_metadata`.
-4. For promising chunks, expand context with `read_content`.
-5. For figures or tables referenced by Markdown image placeholders, use
-   `get_resource`.
+1. For general search (keywords, DOIs, exact titles, citation strings, or natural-language questions), start with `search` (defaults to `compact` profile and `page_size=10`; supports `year_from`/`year_to` and `exclude_ids`).
+2. For ambiguous field names or enum values before complex filtering, call `list_catalog`.
+3. For complex multi-field filtering, `facets`, or `cursor` deep pagination, use `search_metadata`.
+4. When raw passage-level chunks scoped by `filters.doc_id` are strictly needed, use `semantic_search`.
+5. For promising hits with `has_fulltext: true` / `doc_id`, expand context with `read_content`.
+6. For figures or tables referenced by Markdown image placeholders, use `get_resource`.
 
 ## Guardrails
 

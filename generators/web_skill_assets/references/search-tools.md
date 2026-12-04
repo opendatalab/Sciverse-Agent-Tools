@@ -1,6 +1,28 @@
 # Search Tools
 
-Use these tools for catalog discovery and structured paper metadata search.
+Use `search` as the recommended default entry point; use `list_catalog` and `search_metadata` for catalog discovery and complex structured filtering.
+
+## search (Recommended Default)
+
+Unified smart academic search across `papers` (default), `books`, `patents`, `authors`, and `sources`. Automatically routes keywords, DOIs, arXiv IDs, exact paper titles, citation strings, Boolean expressions, and natural-language research questions between structured metadata retrieval and semantic chunk retrieval with cross-version deduplication and safe fallback.
+
+```bash
+node scripts/search.mjs '{
+  "query": "How do solid-state electrolytes stabilize lithium metal interfaces?",
+  "year_from": 2023,
+  "page_size": 10
+}'
+```
+
+Key arguments:
+
+- `query`: Keywords, natural-language question, exact paper title, DOI, arXiv ID, citation string, or Boolean expression.
+- `collection`: `papers` (default), `books`, `patents`, `authors`, or `sources`.
+- `year_from` / `year_to`: Inclusive publication year bounds (papers only); translated to `publication_published_year` filters and passed through losslessly to semantic retrieval.
+- `mode`: `auto` (default), `rrf` (dual-engine fusion), `meta`, or `agentic`.
+- `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, generates `snippet`/`snippet_source`, and sets explicit `has_fulltext`) or `standard`.
+- `exclude_ids`: List of seen DOIs, `unique_id`s, or `doc_id`s to skip in multi-turn follow-up searches.
+- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`; `sort[].order` accepts `desc`/`asc`).
 
 ## list_catalog
 

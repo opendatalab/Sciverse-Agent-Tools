@@ -33,6 +33,13 @@ interface FilterEntry {
 }
 
 const COLLECTIONS = ["papers", "books", "authors", "sources", "patents"] as const;
+const UNIFIED_MODES = ["auto", "rrf", "meta", "agentic"] as const;
+const RESPONSE_PROFILES = ["compact", "standard"] as const;
+const UNIFIED_SEARCH_KEYS = [
+  "query", "collection", "year_from", "year_to", "page_size", "page",
+  "mode", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
+  "filters", "sort", "facets", "fields", "cursor",
+] as const;
 const CANONICAL_SEARCH_KEYS = [
   "query", "collection", "filters", "sort", "fields", "page", "page_size",
   "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
@@ -52,6 +59,106 @@ function rejectUnknown(args: Record<string, unknown>, allowed: readonly string[]
   for (const key of Object.keys(args)) {
     if (!allowed.includes(key)) throw new Error(`unknown parameter: ${key}`);
   }
+}
+
+function toUnifiedSearchPayload(args: Record<string, unknown>): Record<string, unknown> {
+  rejectUnknown(args, UNIFIED_SEARCH_KEYS);
+  const collection = args.collection ?? "papers";
+  validateCollection(collection);
+
+  if (args.mode !== undefined && (typeof args.mode !== "string" || !(UNIFIED_MODES as readonly string[]).includes(args.mode))) {
+    throw new Error(`mode must be one of ${UNIFIED_MODES.join(" / ")}`);
+  }
+  if (
+    args.response_profile !== undefined &&
+    (typeof args.response_profile !== "string" || !(RESPONSE_PROFILES as readonly string[]).includes(args.response_profile))
+  ) {
+    throw new Error(`response_profile must be one of ${RESPONSE_PROFILES.join(" / ")}`);
+  }
+  if (args.max_snippet_chars !== undefined) {
+    if (
+      typeof args.max_snippet_chars !== "number" ||
+      !Number.isInteger(args.max_snippet_chars) ||
+      args.max_snippet_chars < 100 ||
+      args.max_snippet_chars > 4000
+    ) {
+      throw new Error("max_snippet_chars must be an integer from 100 to 4000");
+    }
+  }
+  for (const yearKey of ["year_from", "year_to"] as const) {
+    const val = args[yearKey];
+    if (val === undefined || val === null) continue;
+    if (collection !== "papers") {
+      throw new Error(`${yearKey} is only supported for collection papers`);
+    }
+    if (typeof val !== "number" || !Number.isInteger(val)) {
+      throw new Error(`${yearKey} must be an integer`);
+    }
+  }
+  for (const listKey of ["exclude_ids", "indexed_in", "fields"] as const) {
+    const val = args[listKey];
+    if (val === undefined) continue;
+    if (!Array.isArray(val) || !val.every(v => typeof v === "string")) {
+      throw new Error(`${listKey} must be an array of strings`);
+    }
+  }
+  if (Array.isArray(args.indexed_in) && args.indexed_in.length > 0 && collection !== "papers") {
+    throw new Error("indexed_in is only supported for collection papers");
+  }
+  for (const [key, allowed] of [
+    ["filters", ["field", "operator", "value"]],
+    ["sort", ["field", "order"]],
+    ["facets", ["field", "size"]],
+  ] as const) {
+    if (args[key] === undefined) continue;
+    if (!Array.isArray(args[key])) throw new Error(`${key} must be an array`);
+    for (const item of args[key] as unknown[]) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`${key} entries must be objects`);
+      rejectUnknown(item as Record<string, unknown>, allowed);
+      if (key === "facets") {
+        const { size } = item as { size?: unknown };
+        if (size !== undefined && (typeof size !== "number" || !Number.isInteger(size) || size < 1 || size > 50)) {
+          throw new Error("facets size must be an integer from 1 to 50");
+        }
+      }
+    }
+  }
+
+  const out: Record<string, unknown> = {
+    collection,
+    page_size: args.page_size ?? 10,
+    response_profile: args.response_profile ?? "compact",
+  };
+  for (const key of [
+    "query", "page", "mode", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "sort", "facets", "fields", "cursor",
+  ] as const) {
+    if (args[key] !== undefined && args[key] !== null) {
+      out[key] = args[key];
+    }
+  }
+
+  const filters: FilterEntry[] = Array.isArray(args.filters)
+    ? (args.filters as FilterEntry[]).map(f => ({ ...f }))
+    : [];
+  if (args.year_from !== undefined && args.year_from !== null) {
+    filters.push({
+      field: "publication_published_year",
+      operator: "FILTER_OP_GTE",
+      value: args.year_from,
+    });
+  }
+  if (args.year_to !== undefined && args.year_to !== null) {
+    filters.push({
+      field: "publication_published_year",
+      operator: "FILTER_OP_LTE",
+      value: args.year_to,
+    });
+  }
+  if (filters.length > 0) {
+    out.filters = filters;
+  }
+  return out;
 }
 
 function toMetadataPayload(args: Record<string, unknown>): Record<string, unknown> {
@@ -223,6 +330,12 @@ export class AgentToolsClient {
       throw new Error(`Sciverse API ${res.status}: ${body}`);
     }
     return (await res.json()) as T;
+  }
+
+  /** 统一学术检索默认首选入口（POST /search）。 */
+  async search(args: Record<string, unknown>): Promise<unknown> {
+    const body = toUnifiedSearchPayload(args);
+    return this.request("/search", { method: "POST", body: JSON.stringify(body) });
   }
 
   async searchMetadata(args: Record<string, unknown>): Promise<unknown> {

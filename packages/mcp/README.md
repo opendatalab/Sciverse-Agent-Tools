@@ -5,12 +5,12 @@
 [English](#english) | [中文](#中文)
 
 Official MCP (Model Context Protocol) server for the Sciverse open platform.
-Exposes five academic-paper retrieval tools to any MCP-compatible coding agent
+Exposes seven academic retrieval tools to any MCP-compatible coding agent
 — Claude Code, Cursor, Codex CLI, Windsurf, Continue, and more.
 
-> Tools: `search_papers` / `semantic_search` / `read_content` / `list_catalog` / `get_resource`
+> Tools: `search` (recommended default) / `search_metadata` / `semantic_search` / `list_paper_relations` / `read_content` / `list_catalog` / `get_resource`
 >
-> 工具：`search_papers`（结构化元数据）/ `semantic_search`（语义检索）/ `read_content`（原文切片）/ `list_catalog`（字段 introspection）/ `get_resource`（论文图片二进制）
+> 工具：`search`（统一智能检索，默认首选）/ `search_metadata`（高级结构化元数据）/ `semantic_search`（语义片段检索）/ `list_paper_relations`（引文与参考文献）/ `read_content`（原文切片）/ `list_catalog`（字段 introspection）/ `get_resource`（论文图片二进制）
 
 ---
 
@@ -88,8 +88,10 @@ default (`https://api.sciverse.space`).
 
 | Tool | Purpose |
 |---|---|
-| `search_papers` | Structured metadata search over papers / books / authors / sources / patents (set `collection`) |
+| **`search`** | **Recommended default**: unified smart search across papers / books / authors / sources / patents (`compact` profile by default, supports `year_from`/`year_to` and `exclude_ids`) |
+| `search_metadata` | Structured metadata search over papers / books / authors / sources / patents (set `collection`) |
 | `semantic_search` | Natural-language semantic chunk retrieval (RAG) |
+| `list_paper_relations` | Paginate a paper's citations / references / related works by `unique_id` |
 | `read_content` | Character-range read of original text across papers / books / patents (offset/limit in Unicode code points) |
 | `list_catalog` | Field introspection (returns all field names + enum sample values, agents should call this first to learn the schema) |
 | `get_resource` | Fetch a paper figure / table image; the server wraps the bytes as an MCP `image` content block (base64 + mimeType) so multimodal models (e.g. Claude) can read the figure inline |

@@ -33,10 +33,11 @@ SKILL_NAME = "sciverse"
 # Model-facing trigger description——Claude Code 用这个文本判断何时触发 skill。
 # 关键词 "academic paper" / "paper retrieval" / "scientific literature" 用来匹配用户请求。
 SKILL_DESCRIPTION = (
-    "Use when the user needs academic paper retrieval — searching scientific "
-    "literature and book/patent/author/source metadata, finding paper chunks for RAG-style "
-    "citations, or expanding original text around a known doc_id offset. "
-    "Provides six Sciverse tools (search_metadata, semantic_search, list_catalog, "
+    "Use when the user needs academic paper retrieval — unified search across "
+    "scientific papers, books, patents, authors and sources, finding paper chunks "
+    "for RAG-style citations, paginating citations/references, or expanding original "
+    "text around a known doc_id offset. "
+    "Provides seven Sciverse tools (search, search_metadata, semantic_search, list_catalog, "
     "list_paper_relations, read_content, get_resource) via the sciverse-mcp-server MCP server."
 )
 
@@ -74,11 +75,11 @@ def generate_skill_md(openapi_path: Path) -> str:
         "",
         "# Sciverse — Academic Paper Retrieval",
         "",
-        "Retrieval skill for the Sciverse open platform. Exposes six tools",
-        "for working with scientific literature: field introspection,",
-        "metadata search across papers, books, authors, sources and patents, semantic chunk retrieval for RAG,",
-        "citation / reference pagination, character-range content reading, and",
-        "figure / table image fetching.",
+        "Retrieval skill for the Sciverse open platform. Exposes seven tools",
+        "for working with scientific literature: unified smart search (default),",
+        "field introspection, structured metadata search across papers, books, authors,",
+        "sources and patents, semantic chunk retrieval for RAG, citation / reference",
+        "pagination, character-range content reading, and figure / table image fetching.",
         "",
         "## When to use",
         "",
@@ -130,12 +131,12 @@ def generate_skill_md(openapi_path: Path) -> str:
         "Optional: set `SCIVERSE_BASE_URL` to override the default API base URL",
         "(for dev / self-hosted gateways; must remain on `*.sciverse.space`).",
         "",
-        "Portable fallback: run `node scripts/search_metadata.mjs '<JSON args>'` from this skill directory.",
+        "Portable fallback: run `node scripts/search.mjs '<JSON args>'` from this skill directory.",
         "The bundled scripts require SCIVERSE_API_TOKEN and Node.js 18 or newer.",
         "",
         "## Tools",
         "",
-        "All six tools are exposed by the MCP server. Claude Code will surface",
+        "All seven tools are exposed by the MCP server. Claude Code will surface",
         "them automatically when this skill is active.",
         "",
     ]
@@ -174,7 +175,15 @@ def generate_skill_md(openapi_path: Path) -> str:
         "",
         "## Recipes",
         "",
-        "**1. Natural-language RAG (most common):**",
+        "**0. Unified search (recommended default — handles keywords, DOIs, exact titles, and natural-language questions):**",
+        "",
+        "```",
+        "search(query=\"How do solid-state electrolytes stabilize lithium metal interfaces?\", year_from=2023, page_size=10)",
+        "    └─▶ compact items with cleaned snippet, has_fulltext, doi/unique_id, doc_id",
+        "    └─▶ follow-up turn: pass exclude_ids=[...seen DOIs...] to avoid duplicates",
+        "```",
+        "",
+        "**1. Natural-language RAG (when raw chunks are strictly required):**",
         "",
         "```",
         "semantic_search(query=\"How does Transformer attention work?\", top_k=5)",
@@ -295,8 +304,11 @@ def generate_skill_md(openapi_path: Path) -> str:
         "## Notes for Claude",
         "",
         "- **Always cite** `doc_id` and `title` when surfacing paper-based facts.",
-        "- **Prefer `semantic_search`** for natural-language questions; only fall back",
-        "  to `search_metadata` when the user provides structured criteria.",
+        "- **Prefer `search` by default**: it automatically routes keywords, DOIs, exact",
+        "  titles, citation strings, and natural-language questions (even with `year_from`/`year_to`),",
+        "  and returns a compact token-saving view (`has_fulltext`, cleaned `snippet`).",
+        "  Fall back to `search_metadata` for complex multi-field filters/facets/cursor paging,",
+        "  or `semantic_search` when raw `filters.doc_id`-scoped chunks are strictly needed.",
         "- **When stuck on a field name**: call `list_catalog` instead of guessing.",
         "  Field name typos return 400 with a clear message, but waste a turn.",
         "- **Before reading a paper's fulltext**: check `is_content_accessible` on the",

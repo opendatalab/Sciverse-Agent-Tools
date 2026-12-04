@@ -246,6 +246,33 @@ describe("executeTool", () => {
     const result = await executeTool(CONFIG, "no_such_tool", {});
     expect(result.isError).toBe(true);
   });
+
+  it("search: 默认 compact 与 page_size=10，并将 year_from/year_to 转为年份 filters", async () => {
+    const captured = mockFetch(200, { items: [], total_count: 0 });
+    const result = await executeTool(CONFIG, "search", {
+      query: "solid state battery",
+      year_from: 2023,
+      year_to: 2025,
+      exclude_ids: ["10.1000/seen"],
+      indexed_in: ["openalex"],
+    });
+    expect(result.isError).toBe(false);
+    expect(captured[0]!.url).toBe("https://api.sciverse.space/search");
+    expect(JSON.parse(captured[0]!.init.body as string)).toEqual({
+      collection: "papers",
+      query: "solid state battery",
+      page_size: 10,
+      response_profile: "compact",
+      exclude_ids: ["10.1000/seen"],
+      indexed_in: ["openalex"],
+      filters: [
+        { field: "publication_published_year", operator: "FILTER_OP_GTE", value: 2023 },
+        { field: "publication_published_year", operator: "FILTER_OP_LTE", value: 2025 },
+      ],
+    });
+    const bad = await executeTool(CONFIG, "search", { collection: "patents", year_from: 2023 });
+    expect(bad.isError).toBe(true);
+  });
 });
 
 describe("tool implementation coverage (guard)", () => {
