@@ -8,14 +8,15 @@ With these tools, you can easily empower your AI agents to search for academic p
 
 | Tool | Use case |
 |---|---|
+| **`search`** | **Recommended default**: unified smart search across papers / books / authors / sources / patents (auto-routes keywords, DOIs, exact titles, citations, and natural-language questions; defaults to token-efficient `compact` profile with `year_from`/`year_to` and `exclude_ids`) |
 | `list_catalog` | Discover available fields, filter operators, and enum sample values (per `collection`) |
-| `search_metadata` | Structured metadata search over papers / books / authors / sources / patents (set `collection`) |
-| `semantic_search` | Natural-language semantic search over passages (RAG) |
+| `search_metadata` | Advanced structured metadata search with complex filters, facets, and `cursor` deep pagination |
+| `semantic_search` | Natural-language semantic chunk retrieval over papers (RAG / `filters.doc_id` hard scoping) |
 | `list_paper_relations` | Paginate a paper's full citations / references / related works (by `unique_id`) |
 | `read_content` | Fetch a character-range slice of the source document (papers / books / patents; offsets in Unicode code points) |
 | `get_resource` | Fetch figure / table image bytes referenced inside `read_content` Markdown |
 
-All six tools share the same Bearer-Token authentication and are exposed identically through the Python SDK, the TypeScript SDK, the MCP server, the Claude Code skill, and the ClawHub skill. The canonical schema is [`openapi.yaml`](./openapi.yaml).
+All seven tools share the same Bearer-Token authentication and are exposed identically through the Python SDK, the TypeScript SDK, the MCP server, the Claude Code skill, and the ClawHub skill. The canonical schema is [`openapi.yaml`](./openapi.yaml).
 
 ## Pick your integration path
 

@@ -1,15 +1,15 @@
 ---
 name: sciverse
-description: Use when the user needs academic paper retrieval — searching scientific literature and book/patent/author/source metadata, finding paper chunks for RAG-style citations, or expanding original text around a known doc_id offset. Provides six Sciverse tools (search_metadata, semantic_search, list_catalog, list_paper_relations, read_content, get_resource) via the sciverse-mcp-server MCP server.
+description: Use when the user needs academic paper retrieval — unified search across scientific papers, books, patents, authors and sources, finding paper chunks for RAG-style citations, paginating citations/references, or expanding original text around a known doc_id offset. Provides seven Sciverse tools (search, search_metadata, semantic_search, list_catalog, list_paper_relations, read_content, get_resource) via the sciverse-mcp-server MCP server.
 ---
 
 # Sciverse — Academic Paper Retrieval
 
-Retrieval skill for the Sciverse open platform. Exposes six tools
-for working with scientific literature: field introspection,
-metadata search across papers, books, authors, sources and patents, semantic chunk retrieval for RAG,
-citation / reference pagination, character-range content reading, and
-figure / table image fetching.
+Retrieval skill for the Sciverse open platform. Exposes seven tools
+for working with scientific literature: unified smart search (default),
+field introspection, structured metadata search across papers, books, authors,
+sources and patents, semantic chunk retrieval for RAG, citation / reference
+pagination, character-range content reading, and figure / table image fetching.
 
 ## When to use
 
@@ -61,20 +61,34 @@ Before invoking any tool, ensure the server is reachable:
 Optional: set `SCIVERSE_BASE_URL` to override the default API base URL
 (for dev / self-hosted gateways; must remain on `*.sciverse.space`).
 
-Portable fallback: run `node scripts/search_metadata.mjs '<JSON args>'` from this skill directory.
+Portable fallback: run `node scripts/search.mjs '<JSON args>'` from this skill directory.
 The bundled scripts require SCIVERSE_API_TOKEN and Node.js 18 or newer.
 
 ## Tools
 
-All six tools are exposed by the MCP server. Claude Code will surface
+All seven tools are exposed by the MCP server. Claude Code will surface
 them automatically when this skill is active.
+
+### search
+
+Recommended default entry point for Sciverse academic search. Automatically routes
+keywords, DOIs, arXiv IDs, exact paper titles, citation strings, boolean expressions,
+and natural-language research questions between structured metadata retrieval and
+semantic chunk retrieval with cross-version deduplication and safe fallback.
+Year, citation_count, publication_venue_type, and metadata_type filters pass through
+losslessly to semantic retrieval. Supports papers (default), books, patents, authors,
+and sources, returning a token-efficient compact profile (10 results) by default.
+Prefer this tool for general search; use search_metadata only for complex multi-field
+filtering or cursor deep pagination, or pass mode="agentic" when passage chunks are strictly required.
 
 ### search_metadata
 
-Search metadata in one collection: papers, books, patents, authors or sources. Use list_catalog to discover authorized fields before choosing filters, sort and fields. Supports keywords, allow_relaxation, cursor pagination and facets; no implicit field sorting. Returns results, total_count, next_cursor and recall with collection-specific fields. Use read_content for paper/book/patent text and semantic_search for paper semantic retrieval. Author/source IDs cannot be used to read content.
+For general search, prefer the unified "search" tool; use search_metadata for complex multi-field filters, custom sorting, facets, or cursor deep pagination. Search metadata in one collection: papers, books, patents, authors or sources. Use list_catalog to discover authorized fields before choosing filters, sort and fields. Supports keywords, allow_relaxation, cursor pagination and facets; no implicit field sorting. Returns results, total_count, next_cursor and recall with collection-specific fields. Use read_content for paper/book/patent text and semantic_search for paper semantic retrieval. Author/source IDs cannot be used to read content.
 
 ### semantic_search
 
+For general search, prefer the unified "search" tool; use semantic_search when you
+explicitly need raw passage-level chunks from papers.
 Natural-language semantic search returning relevant paper chunks for
 RAG-style answering.
 Use when: "How does Transformer attention work?", "What are recent
@@ -167,7 +181,15 @@ MCP: set SCIVERSE_ENABLE_LEGACY_TOOLS=true and restart to restore the legacy too
 
 ## Recipes
 
-**1. Natural-language RAG (most common):**
+**0. Unified search (recommended default — handles keywords, DOIs, exact titles, and natural-language questions):**
+
+```
+search(query="How do solid-state electrolytes stabilize lithium metal interfaces?", year_from=2023, page_size=10)
+    └─▶ compact items with cleaned snippet, has_fulltext, doi/unique_id, doc_id
+    └─▶ follow-up turn: pass exclude_ids=[...seen DOIs...] to avoid duplicates
+```
+
+**1. Natural-language RAG (when raw chunks are strictly required):**
 
 ```
 semantic_search(query="How does Transformer attention work?", top_k=5)
@@ -288,8 +310,11 @@ search_metadata(collection="authors", filters=[{field: "orcid", operator: "FILTE
 ## Notes for Claude
 
 - **Always cite** `doc_id` and `title` when surfacing paper-based facts.
-- **Prefer `semantic_search`** for natural-language questions; only fall back
-  to `search_metadata` when the user provides structured criteria.
+- **Prefer `search` by default**: it automatically routes keywords, DOIs, exact
+  titles, citation strings, and natural-language questions (even with `year_from`/`year_to`),
+  and returns a compact token-saving view (`has_fulltext`, cleaned `snippet`).
+  Fall back to `search_metadata` for complex multi-field filters/facets/cursor paging,
+  or `semantic_search` when raw `filters.doc_id`-scoped chunks are strictly needed.
 - **When stuck on a field name**: call `list_catalog` instead of guessing.
   Field name typos return 400 with a clear message, but waste a turn.
 - **Before reading a paper's fulltext**: check `is_content_accessible` on the

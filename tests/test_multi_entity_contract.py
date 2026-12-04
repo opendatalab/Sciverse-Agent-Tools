@@ -52,8 +52,22 @@ def test_metadata_response_does_not_require_paper_fields():
 def test_default_generated_tools_use_only_new_name():
     from generators.to_openai import generate
     names = {t['function']['name'] for t in generate(SPEC)['tools']}
+    assert 'search' in names
     assert 'search_metadata' in names
     assert 'search_papers' not in names
+
+
+def test_unified_search_contract():
+    spec = load_openapi(SPEC)
+    op = spec['paths']['/search']['post']
+    assert op['operationId'] == 'search'
+    schema = get_request_schema(op, spec)
+    assert schema['additionalProperties'] is False
+    assert schema['properties']['collection']['enum'] == ['papers', 'books', 'patents', 'authors', 'sources']
+    assert schema['properties']['response_profile']['default'] == 'compact'
+    assert schema['properties']['page_size']['default'] == 10
+    assert {'query', 'year_from', 'year_to', 'mode', 'exclude_ids', 'indexed_in', 'filters', 'sort'} <= schema['properties'].keys()
+    assert {'400', '401', '403', '429', '502'} <= op['responses'].keys()
 
 def test_script_artifacts_are_in_release_and_drift_checks():
     root = SPEC.parent

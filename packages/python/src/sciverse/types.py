@@ -11,6 +11,159 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 class Collection(Enum):
     """
+    目标实体集合：papers（默认，论文）、books（图书）、patents（专利）、authors（作者）、sources（期刊来源）。
+    """
+
+    papers = "papers"
+    books = "books"
+    patents = "patents"
+    authors = "authors"
+    sources = "sources"
+
+
+class Mode(Enum):
+    """
+    路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。
+    """
+
+    auto = "auto"
+    rrf = "rrf"
+    meta = "meta"
+    agentic = "agentic"
+
+
+class ResponseProfile(Enum):
+    """
+    响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。
+    """
+
+    compact = "compact"
+    standard = "standard"
+
+
+class Filter(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: str
+    operator: str | None = None
+    value: Any
+
+
+class SortItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: str
+    order: str | None = None
+
+
+class Facet(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: str
+    size: int | None = Field(10, ge=1, le=50)
+
+
+class UnifiedSearchRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    query: str | None = Field(
+        None,
+        description="检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。",
+        max_length=2048,
+    )
+    collection: Collection | None = Field(
+        Collection.papers,
+        description="目标实体集合：papers（默认，论文）、books（图书）、patents（专利）、authors（作者）、sources（期刊来源）。",
+    )
+    year_from: int | None = Field(
+        None,
+        description="起始发表年份（含，仅 collection=papers）。自动转为 publication_published_year >= year_from 且可无损透传语义通道。",
+    )
+    year_to: int | None = Field(
+        None,
+        description="截止发表年份（含，仅 collection=papers）。自动转为 publication_published_year <= year_to 且可无损透传语义通道。",
+    )
+    page_size: int | None = Field(
+        10, description="每页返回条数（1-50，Agent 默认 10）。", ge=1, le=50
+    )
+    page: int | None = Field(1, description="浅分页页码（从 1 开始）。", ge=1)
+    mode: Mode | None = Field(
+        Mode.auto,
+        description="路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。",
+    )
+    response_profile: ResponseProfile | None = Field(
+        ResponseProfile.compact,
+        description="响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。",
+    )
+    max_snippet_chars: int | None = Field(
+        600,
+        description="compact 模式下单条 snippet 最大字符数（100-4000，默认 600）。",
+        ge=100,
+        le=4000,
+    )
+    exclude_ids: list[str] | None = Field(
+        None,
+        description="多轮追问时排除已检索过的文献标识列表（兼容 DOI、unique_id 如 paper:10.xxxx/... 或 doc_id）。",
+        max_length=200,
+    )
+    indexed_in: list[str] | None = Field(
+        None,
+        description='可选，限定论文收录来源白名单（仅 papers，如 ["openalex"]），保留双引擎智能路由。',
+        max_length=32,
+    )
+    filters: list[Filter] | None = Field(
+        None,
+        description="可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。",
+        max_length=128,
+    )
+    sort: list[SortItem] | None = Field(
+        None,
+        description="可选排序规则；order 兼容标准名（SORT_ORDER_DESC/ASC）与简写（desc/asc）。",
+        max_length=32,
+    )
+    facets: list[Facet] | None = Field(
+        None, description="可选分面聚合字段列表。", max_length=5
+    )
+    fields: list[str] | None = Field(
+        None,
+        description='可选返回字段投影列表（如 ["fwci", "concepts"]）；compact 模式下也会保留此处显式请求的扩展字段。',
+        max_length=128,
+    )
+    cursor: str | None = Field(
+        None,
+        description="可选深翻页游标（使用上页 next_cursor 原样续查，不与 page>1 共用）。",
+    )
+
+
+class Route(BaseModel):
+    engine: str | None = None
+    preferred_engine: str | None = None
+    reason: str | None = None
+    strategy: str | None = None
+    fallback: bool | None = None
+    fallback_reason: str | None = None
+    normalized_query: str | None = None
+    indexed_in: list[str] | None = None
+    hydrated: bool | None = None
+
+
+class UnifiedSearchResponse(BaseModel):
+    items: list[dict[str, Any]] | None = None
+    total_count: int | None = None
+    page: int | None = None
+    page_size: int | None = None
+    next_cursor: str | None = None
+    facets: dict[str, Any] | None = None
+    route: Route | None = None
+    elapsed_ms: int | None = None
+
+
+class Collection1(Enum):
+    """
     实体集合；用 list_catalog 查看对应字段权限和能力。
     """
 
@@ -87,7 +240,7 @@ class Operator(Enum):
     FILTER_OP_MATCH_PHRASE = "FILTER_OP_MATCH_PHRASE"
 
 
-class Filter(BaseModel):
+class Filter1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -104,20 +257,12 @@ class Order(Enum):
     SORT_ORDER_ASC = "SORT_ORDER_ASC"
 
 
-class SortItem(BaseModel):
+class SortItem1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     field: str
     order: Order
-
-
-class Facet(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    field: str
-    size: int | None = Field(10, ge=1, le=50)
 
 
 class SearchMetadataRequest(BaseModel):
@@ -129,8 +274,8 @@ class SearchMetadataRequest(BaseModel):
         description="返回字段，须为当前collection已授权且可投影字段；省略返回默认字段集与授权交集。",
         max_length=128,
     )
-    collection: Collection | None = Field(
-        Collection.papers,
+    collection: Collection1 | None = Field(
+        Collection1.papers,
         description="实体集合；用 list_catalog 查看对应字段权限和能力。",
     )
     allow_relaxation: bool | None = Field(
@@ -161,10 +306,10 @@ class SearchMetadataRequest(BaseModel):
         LanguageAffinity.NONE,
         description='模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters_advanced 的 language 字段（如 {"field":"language","value":"en"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n',
     )
-    filters: list[Filter] | None = Field(
+    filters: list[Filter1] | None = Field(
         None, description="按当前实体 catalog 的字段能力填写。", max_length=128
     )
-    sort: list[SortItem] | None = Field(
+    sort: list[SortItem1] | None = Field(
         None, description="按当前实体 catalog 的字段能力填写。", max_length=32
     )
     cursor: str | None = Field(
@@ -174,7 +319,7 @@ class SearchMetadataRequest(BaseModel):
     facets: list[Facet] | None = Field(None, max_length=5)
 
 
-class Collection1(Enum):
+class Collection2(Enum):
     """
     检索的实体集合。papers（默认，论文）/ books（图书）/ authors（作者）/ sources（来源期刊）/ patents（专利）。 各 collection 字段集不同，用 list_catalog（collection=<name>）学习对应 schema。 注意：本工具的便捷字段（authors/journals/year_from/subjects 等）只对 papers 有意义； 查其他集合时改用 filters_advanced + 该 collection 的字段名（如 authors 的 summary_stats.h_index / orcid，sources 的 issn / is_oa）。authors 用 orcid、 sources 用 issn 与论文检索结果关联。
     """
@@ -223,8 +368,8 @@ class SearchPapersRequest(BaseModel):
         description="返回字段，须为当前collection已授权且可投影字段；省略返回默认字段集与授权交集。",
         max_length=128,
     )
-    collection: Collection1 | None = Field(
-        Collection1.papers,
+    collection: Collection2 | None = Field(
+        Collection2.papers,
         description="检索的实体集合。papers（默认，论文）/ books（图书）/ authors（作者）/ sources（来源期刊）/ patents（专利）。 各 collection 字段集不同，用 list_catalog（collection=<name>）学习对应 schema。 注意：本工具的便捷字段（authors/journals/year_from/subjects 等）只对 papers 有意义； 查其他集合时改用 filters_advanced + 该 collection 的字段名（如 authors 的 summary_stats.h_index / orcid，sources 的 issn / is_oa）。authors 用 orcid、 sources 用 issn 与论文检索结果关联。",
     )
     allow_relaxation: bool | None = Field(
@@ -413,7 +558,7 @@ class Filters(BaseModel):
     )
 
 
-class Mode(Enum):
+class Mode1(Enum):
     """
     fast = 仅关键词召回 (~200ms)；balanced = 混合检索 (~600ms)；quality = LLM 改写 + 混合 (~2-4s)。
 
@@ -439,8 +584,8 @@ class SemanticSearchRequest(BaseModel):
         None,
         description='结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n⚠️ 宽松（软）语义：chunk 侧元数据缺失的文档不会被排除——例如按年份过滤时，\n缺年份信息的 chunk 仍可能返回。需要严格范围保证时勿当硬约束使用，\n表述结论时注明范围为"近似过滤"。\n数值/日期字段支持区间：{"gte":2020,"lte":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{"author":["Hinton"],"publication_published_year":{"gte":2023},\n    "topics":{"dimensions":{"primary_topic_domain":"Health Sciences"}}}\n',
     )
-    mode: Mode | None = Field(
-        Mode.balanced,
+    mode: Mode1 | None = Field(
+        Mode1.balanced,
         description="fast = 仅关键词召回 (~200ms)；balanced = 混合检索 (~600ms)；quality = LLM 改写 + 混合 (~2-4s)。\n",
     )
 

@@ -4,8 +4,195 @@ export const OPENAI_TOOLS = [
   {
     "type": "function",
     "function": {
+      "name": "search",
+      "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。",
+            "x-en-description": "Search query — keywords, natural-language research question, exact paper title, DOI, arXiv ID, citation string, or boolean expression (AND/OR/NOT). May be omitted when filtering only."
+          },
+          "collection": {
+            "type": "string",
+            "enum": [
+              "papers",
+              "books",
+              "patents",
+              "authors",
+              "sources"
+            ],
+            "default": "papers",
+            "description": "目标实体集合：papers（默认，论文）、books（图书）、patents（专利）、authors（作者）、sources（期刊来源）。",
+            "x-en-description": "Target collection — papers (default), books, patents, authors, or sources."
+          },
+          "year_from": {
+            "type": "integer",
+            "description": "起始发表年份（含，仅 collection=papers）。自动转为 publication_published_year >= year_from 且可无损透传语义通道。",
+            "x-en-description": "Start publication year (inclusive, papers only). Translated to publication_published_year >= year_from and passed through to semantic retrieval."
+          },
+          "year_to": {
+            "type": "integer",
+            "description": "截止发表年份（含，仅 collection=papers）。自动转为 publication_published_year <= year_to 且可无损透传语义通道。",
+            "x-en-description": "End publication year (inclusive, papers only). Translated to publication_published_year <= year_to and passed through to semantic retrieval."
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "每页返回条数（1-50，Agent 默认 10）。",
+            "x-en-description": "Number of results per page (1-50, default 10)."
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "浅分页页码（从 1 开始）。",
+            "x-en-description": "Page number (1-based)."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "rrf",
+              "meta",
+              "agentic"
+            ],
+            "default": "auto",
+            "description": "路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。",
+            "x-en-description": "Routing mode — auto (recommended default), rrf (dual-engine fusion), meta (metadata lexical only), or agentic (semantic chunks only, papers only)."
+          },
+          "response_profile": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "standard"
+            ],
+            "default": "compact",
+            "description": "响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。",
+            "x-en-description": "Response profile — compact (default, token-efficient with cleaned snippet, deduped authors, and has_fulltext flag) or standard (full raw fields)."
+          },
+          "max_snippet_chars": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 4000,
+            "default": 600,
+            "description": "compact 模式下单条 snippet 最大字符数（100-4000，默认 600）。",
+            "x-en-description": "Maximum characters per snippet in compact mode (100-4000, default 600)."
+          },
+          "exclude_ids": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "多轮追问时排除已检索过的文献标识列表（兼容 DOI、unique_id 如 paper:10.xxxx/... 或 doc_id）。",
+            "x-en-description": "List of previously seen paper identifiers (DOI, unique_id, or doc_id) to exclude in multi-turn search; automatically overfetches to backfill page_size."
+          },
+          "indexed_in": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "可选，限定论文收录来源白名单（仅 papers，如 [\"openalex\"]），保留双引擎智能路由。",
+            "x-en-description": "Optional whitelist of paper indexing sources (papers only, e.g. [\"openalex\"]) while preserving dual-engine routing."
+          },
+          "filters": {
+            "type": "array",
+            "maxItems": 128,
+            "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。",
+            "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase).",
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "operator": {
+                  "type": "string"
+                },
+                "value": {}
+              }
+            }
+          },
+          "sort": {
+            "type": "array",
+            "maxItems": 32,
+            "description": "可选排序规则；order 兼容标准名（SORT_ORDER_DESC/ASC）与简写（desc/asc）。",
+            "x-en-description": "Optional sort rules. Order accepts SORT_ORDER_DESC/SORT_ORDER_ASC or shorthands desc/asc.",
+            "items": {
+              "type": "object",
+              "required": [
+                "field"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "order": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "facets": {
+            "type": "array",
+            "maxItems": 5,
+            "description": "可选分面聚合字段列表。",
+            "x-en-description": "Optional facet aggregations.",
+            "items": {
+              "type": "object",
+              "required": [
+                "field"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 50,
+                  "default": 10
+                }
+              }
+            }
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "string"
+            },
+            "description": "可选返回字段投影列表（如 [\"fwci\", \"concepts\"]）；compact 模式下也会保留此处显式请求的扩展字段。",
+            "x-en-description": "Optional field projection list; explicitly requested extra fields are preserved even in compact mode."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "可选深翻页游标（使用上页 next_cursor 原样续查，不与 page>1 共用）。",
+            "x-en-description": "Optional deep pagination cursor from previous next_cursor (do not combine with page > 1)."
+          }
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "search_metadata",
-      "description": "按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
+      "description": "常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -183,7 +370,7 @@ export const OPENAI_TOOLS = [
     "type": "function",
     "function": {
       "name": "semantic_search",
-      "description": "自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。\n适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」\n不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。\n返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。\n典型链路：semantic_search → 选取 chunk → read_content(doc_id, offset)。",
+      "description": "常规检索优先使用统一入口 search；仅当强要求直接返回论文原始正文切片（chunk）时使用本工具。\n自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。\n适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」\n不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。\n返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。\n典型链路：semantic_search → 选取 chunk → read_content(doc_id, offset)。",
       "parameters": {
         "type": "object",
         "required": [
@@ -428,8 +615,192 @@ export const OPENAI_TOOLS = [
 ] as const;
 export const ANTHROPIC_TOOLS = [
   {
+    "name": "search",
+    "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。",
+          "x-en-description": "Search query — keywords, natural-language research question, exact paper title, DOI, arXiv ID, citation string, or boolean expression (AND/OR/NOT). May be omitted when filtering only."
+        },
+        "collection": {
+          "type": "string",
+          "enum": [
+            "papers",
+            "books",
+            "patents",
+            "authors",
+            "sources"
+          ],
+          "default": "papers",
+          "description": "目标实体集合：papers（默认，论文）、books（图书）、patents（专利）、authors（作者）、sources（期刊来源）。",
+          "x-en-description": "Target collection — papers (default), books, patents, authors, or sources."
+        },
+        "year_from": {
+          "type": "integer",
+          "description": "起始发表年份（含，仅 collection=papers）。自动转为 publication_published_year >= year_from 且可无损透传语义通道。",
+          "x-en-description": "Start publication year (inclusive, papers only). Translated to publication_published_year >= year_from and passed through to semantic retrieval."
+        },
+        "year_to": {
+          "type": "integer",
+          "description": "截止发表年份（含，仅 collection=papers）。自动转为 publication_published_year <= year_to 且可无损透传语义通道。",
+          "x-en-description": "End publication year (inclusive, papers only). Translated to publication_published_year <= year_to and passed through to semantic retrieval."
+        },
+        "page_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 10,
+          "description": "每页返回条数（1-50，Agent 默认 10）。",
+          "x-en-description": "Number of results per page (1-50, default 10)."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "浅分页页码（从 1 开始）。",
+          "x-en-description": "Page number (1-based)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "rrf",
+            "meta",
+            "agentic"
+          ],
+          "default": "auto",
+          "description": "路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。",
+          "x-en-description": "Routing mode — auto (recommended default), rrf (dual-engine fusion), meta (metadata lexical only), or agentic (semantic chunks only, papers only)."
+        },
+        "response_profile": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "standard"
+          ],
+          "default": "compact",
+          "description": "响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。",
+          "x-en-description": "Response profile — compact (default, token-efficient with cleaned snippet, deduped authors, and has_fulltext flag) or standard (full raw fields)."
+        },
+        "max_snippet_chars": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 4000,
+          "default": 600,
+          "description": "compact 模式下单条 snippet 最大字符数（100-4000，默认 600）。",
+          "x-en-description": "Maximum characters per snippet in compact mode (100-4000, default 600)."
+        },
+        "exclude_ids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string"
+          },
+          "description": "多轮追问时排除已检索过的文献标识列表（兼容 DOI、unique_id 如 paper:10.xxxx/... 或 doc_id）。",
+          "x-en-description": "List of previously seen paper identifiers (DOI, unique_id, or doc_id) to exclude in multi-turn search; automatically overfetches to backfill page_size."
+        },
+        "indexed_in": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string"
+          },
+          "description": "可选，限定论文收录来源白名单（仅 papers，如 [\"openalex\"]），保留双引擎智能路由。",
+          "x-en-description": "Optional whitelist of paper indexing sources (papers only, e.g. [\"openalex\"]) while preserving dual-engine routing."
+        },
+        "filters": {
+          "type": "array",
+          "maxItems": 128,
+          "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。",
+          "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase).",
+          "items": {
+            "type": "object",
+            "required": [
+              "field",
+              "value"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "operator": {
+                "type": "string"
+              },
+              "value": {}
+            }
+          }
+        },
+        "sort": {
+          "type": "array",
+          "maxItems": 32,
+          "description": "可选排序规则；order 兼容标准名（SORT_ORDER_DESC/ASC）与简写（desc/asc）。",
+          "x-en-description": "Optional sort rules. Order accepts SORT_ORDER_DESC/SORT_ORDER_ASC or shorthands desc/asc.",
+          "items": {
+            "type": "object",
+            "required": [
+              "field"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "order": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "facets": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "可选分面聚合字段列表。",
+          "x-en-description": "Optional facet aggregations.",
+          "items": {
+            "type": "object",
+            "required": [
+              "field"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 10
+              }
+            }
+          }
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "string"
+          },
+          "description": "可选返回字段投影列表（如 [\"fwci\", \"concepts\"]）；compact 模式下也会保留此处显式请求的扩展字段。",
+          "x-en-description": "Optional field projection list; explicitly requested extra fields are preserved even in compact mode."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "可选深翻页游标（使用上页 next_cursor 原样续查，不与 page>1 共用）。",
+          "x-en-description": "Optional deep pagination cursor from previous next_cursor (do not combine with page > 1)."
+        }
+      }
+    }
+  },
+  {
     "name": "search_metadata",
-    "description": "按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
+    "description": "常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -604,7 +975,7 @@ export const ANTHROPIC_TOOLS = [
   },
   {
     "name": "semantic_search",
-    "description": "自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。\n适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」\n不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。\n返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。\n典型链路：semantic_search → 选取 chunk → read_content(doc_id, offset)。",
+    "description": "常规检索优先使用统一入口 search；仅当强要求直接返回论文原始正文切片（chunk）时使用本工具。\n自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。\n适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」\n不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。\n返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。\n典型链路：semantic_search → 选取 chunk → read_content(doc_id, offset)。",
     "input_schema": {
       "type": "object",
       "required": [
