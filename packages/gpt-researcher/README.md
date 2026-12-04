@@ -23,9 +23,12 @@ entry-point discovery; the 0.16.0 wheel does not. GitHub release/tag numbers
 Optional configuration:
 
 - `SCIVERSE_BASE_URL`: defaults to `https://api.sciverse.space`.
-- `SCIVERSE_MODE`: `fast` (keyword), `balanced` (hybrid, default), or `quality`
-  (hybrid with three query-rewrite subqueries). Invalid environment values fall
-  back to `balanced`; an invalid explicit `mode` raises `ValueError`.
+- `SCIVERSE_MODE`: `fast` (full-text keyword via `mode="agentic"`, `retrieval="es"`),
+  `balanced` (full-text hybrid via `mode="agentic"`, `retrieval="hybrid"`, default),
+  or `quality` (dual-engine RRF fusion combining hybrid full-text passages with three
+  query-rewrite subqueries and metadata ranking via `mode="rrf"`, `retrieval="hybrid"`,
+  `sub_queries=3`). Invalid environment values fall back to `balanced`; an invalid
+  explicit `mode` raises `ValueError`.
 - Combine providers using e.g. `RETRIEVER=sciverse,duckduckgo`.
 
 ```python
@@ -36,8 +39,9 @@ results = retriever("vision transformers", mode="quality").search(max_results=5)
 ```
 
 Get a token at https://sciverse.space/. Missing/blank tokens raise a configuration
-error. Runtime HTTP/JSON failures yield no results; metadata lookup failures
-retain only hits with usable web source URLs. HTTP calls have a 30-second timeout.
+error. Searches use Sciverse's unified `POST /search` endpoint with server-side
+metadata hydration (`access_oa_url` / `doi`) in a single HTTP round-trip. Runtime
+HTTP/JSON failures yield no results. HTTP calls have a 30-second timeout.
 
 ## Content and filtering semantics
 
@@ -73,7 +77,7 @@ From this directory, with `uv` installed:
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python build pytest ruff
 .venv/bin/python -m build
-uv pip install --python .venv/bin/python dist/gpt_researcher_sciverse-0.1.0-py3-none-any.whl
+uv pip install --python .venv/bin/python dist/gpt_researcher_sciverse-0.2.0-py3-none-any.whl
 .venv/bin/python -m pytest tests -q
 .venv/bin/ruff check src tests
 .venv/bin/ruff format --check src tests
