@@ -505,6 +505,7 @@ async def test_unified_search_defaults_and_year_translation():
             query="固态电池电解质界面稳定性",
             year_from=2023,
             year_to=2025,
+            sub_queries=3,
             exclude_ids=["10.1000/seen"],
             indexed_in=["openalex"],
             filters=[{"field": "citation_count", "operator": "gte", "value": 10}],
@@ -514,6 +515,7 @@ async def test_unified_search_defaults_and_year_translation():
         "collection": "papers",
         "query": "固态电池电解质界面稳定性",
         "page_size": 10,
+        "sub_queries": 3,
         "response_profile": "compact",
         "exclude_ids": ["10.1000/seen"],
         "indexed_in": ["openalex"],
@@ -530,6 +532,10 @@ async def test_unified_search_validation():
     async with AgentToolsClient(base_url="https://api.example", token="t") as c:
         with pytest.raises(ValueError, match="year_from"):
             await c.search(collection="patents", year_from=2023)
+        with pytest.raises(ValueError, match="sub_queries"):
+            await c.search(collection="patents", sub_queries=3)
+        with pytest.raises(ValueError, match="sub_queries"):
+            await c.search(query="x", sub_queries=6)
         with pytest.raises(ValueError, match="mode"):
             await c.search(query="x", mode="bad")
         with pytest.raises(ValueError, match="response_profile"):

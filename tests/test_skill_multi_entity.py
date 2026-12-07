@@ -187,6 +187,7 @@ def test_unified_search_script_defaults_and_year_translation():
         'query': '固态电池电解质界面稳定性',
         'year_from': 2023,
         'year_to': 2025,
+        'sub_queries': 3,
         'exclude_ids': ['10.1000/seen'],
     })
     assert result.returncode == 0, result.stderr
@@ -196,6 +197,7 @@ def test_unified_search_script_defaults_and_year_translation():
         'collection': 'papers',
         'query': '固态电池电解质界面稳定性',
         'page_size': 10,
+        'sub_queries': 3,
         'response_profile': 'compact',
         'exclude_ids': ['10.1000/seen'],
         'filters': [
@@ -208,6 +210,8 @@ def test_unified_search_script_defaults_and_year_translation():
 @pytest.mark.parametrize('bad_args', [
     {'typo': 1},
     {'collection': 'patents', 'year_from': 2022},
+    {'collection': 'patents', 'sub_queries': 3},
+    {'query': 'x', 'sub_queries': 6},
     {'mode': 'invalid'},
     {'response_profile': 'full'},
 ])
@@ -215,3 +219,15 @@ def test_unified_search_script_rejects_invalid_args(bad_args):
     result = run_script('search', bad_args)
     assert result.returncode == 2, result.stderr
     assert result.stdout == ''
+
+
+def test_generated_skills_include_offset_and_filter_guidance():
+    root = Path(__file__).resolve().parents[1]
+    for rel in (
+        'skill-claude-code/skills/sciverse/SKILL.md',
+        'clawhub/SKILL.md',
+    ):
+        text = (root / rel).read_text(encoding='utf-8')
+        assert 'max(0, hit.offset - 800)' in text, rel
+        assert 'does not search' in text, rel
+        assert 'match_phrase' in text, rel
