@@ -1,3 +1,9 @@
+## [1.2.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.1.1...v1.2.0) (2026-12-07)
+
+### Features
+
+* add unified search tool across OpenAPI, SDKs, MCP, and skills ([#43](https://github.com/opendatalab/Sciverse-Agent-Tools/issues/43)) ([ca21a7a](https://github.com/opendatalab/Sciverse-Agent-Tools/commit/ca21a7a1f79f561d7a032cfd8f7044c68a0f9e97))
+
 ## [1.1.1](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.1.0...v1.1.1) (2026-11-26)
 
 ### Bug Fixes
