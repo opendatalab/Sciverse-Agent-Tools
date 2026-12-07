@@ -22,7 +22,7 @@ _UNIFIED_MODES = frozenset({"auto", "rrf", "meta", "agentic"})
 _RESPONSE_PROFILES = frozenset({"compact", "standard"})
 _UNIFIED_SEARCH_FIELDS = frozenset({
     "query", "collection", "year_from", "year_to", "page_size", "page",
-    "mode", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "mode", "sub_queries", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
     "filters", "sort", "facets", "fields", "cursor",
 })
 _METADATA_FIELDS = frozenset((*_PASSTHROUGH, "filters", "sort", "cursor", "facets"))
@@ -67,6 +67,13 @@ def _to_unified_search_payload(kwargs: dict[str, Any]) -> dict[str, Any]:
     if max_snippet_chars is not None:
         if type(max_snippet_chars) is not int or not 100 <= max_snippet_chars <= 4000:
             raise ValueError("max_snippet_chars must be an integer between 100 and 4000")
+
+    sub_queries = kwargs.get("sub_queries")
+    if sub_queries is not None:
+        if collection != "papers":
+            raise ValueError("sub_queries is only supported for collection papers")
+        if type(sub_queries) is not int or not 0 <= sub_queries <= 5:
+            raise ValueError("sub_queries must be an integer between 0 and 5")
 
     for year_key in ("year_from", "year_to"):
         val = kwargs.get(year_key)
@@ -114,7 +121,7 @@ def _to_unified_search_payload(kwargs: dict[str, Any]) -> dict[str, Any]:
         "response_profile": response_profile if response_profile is not None else "compact",
     }
     for key in (
-        "query", "page", "mode", "max_snippet_chars", "exclude_ids", "indexed_in",
+        "query", "page", "mode", "sub_queries", "max_snippet_chars", "exclude_ids", "indexed_in",
         "sort", "facets", "fields", "cursor",
     ):
         if kwargs.get(key) is not None:

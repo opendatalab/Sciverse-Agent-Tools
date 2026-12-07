@@ -272,6 +272,22 @@ describe("executeTool", () => {
     });
     const bad = await executeTool(CONFIG, "search", { collection: "patents", year_from: 2023 });
     expect(bad.isError).toBe(true);
+    const badSub = await executeTool(CONFIG, "search", { collection: "patents", sub_queries: 3 });
+    expect(badSub.isError).toBe(true);
+    const badSubRange = await executeTool(CONFIG, "search", { query: "x", sub_queries: 6 });
+    expect(badSubRange.isError).toBe(true);
+
+    const captured2 = mockFetch(200, { items: [], total_count: 0 });
+    const okSub = await executeTool(CONFIG, "search", { query: "complex", mode: "rrf", sub_queries: 3 });
+    expect(okSub.isError).toBe(false);
+    expect(JSON.parse(captured2[0]!.init.body as string)).toEqual({
+      collection: "papers",
+      query: "complex",
+      mode: "rrf",
+      sub_queries: 3,
+      page_size: 10,
+      response_profile: "compact",
+    });
   });
 });
 

@@ -2,10 +2,19 @@
 
 ## General Research Search (Recommended Default)
 
-1. Run `search` with the user's question, keywords, DOI, or exact title (plus optional `year_from` / `year_to`).
-2. Inspect returned `items` (`compact` profile by default): each carries `title`, `authors`, cleaned `snippet`, `has_fulltext`, `doi`/`unique_id`, and `doc_id`.
+1. Run `search` with the user's question, keywords, DOI, or exact title (plus optional `year_from` / `year_to` or `sub_queries` for complex questions). Never put author names into `query` — use `filters` on `author` (`match`) instead.
+2. Inspect returned `items` (`compact` profile by default): each carries `title`, `authors`, cleaned `snippet`, `has_fulltext`, `doi`/`unique_id`, `doc_id`, plus `offset` and `page_no` on semantic hits.
 3. For follow-up rounds, pass previously seen identifiers in `exclude_ids` to fetch fresh papers without overlap.
-4. For papers with `has_fulltext: true`, call `read_content(doc_id, offset)` to expand full text, or `list_paper_relations(unique_id, ...)` to inspect citations/references.
+4. For papers with `has_fulltext: true`, call `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` when `offset` is present (so you expand around the matched evidence instead of reading only the introduction at `offset=0`), or call `list_paper_relations(unique_id, ...)` to inspect citations/references.
+
+## High-Recall Literature Discovery (Multi-Hop)
+
+Use this pattern when the user asks for a comprehensive set of papers matching multiple research criteria (literature survey, method landscape, or multi-constraint discovery):
+
+1. Decompose the request into orthogonal queries and run `search(mode="rrf", page_size=20, sub_queries=3)` (with `year_from`/`year_to` if bounded).
+2. Run 1–2 follow-up `search` turns with reformulated terms and `exclude_ids=[...seen DOIs/unique_ids...]` to broaden coverage without duplicates.
+3. Pick 2–3 highest-relevance seed papers and run `list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")` and `relation="REFERENCES"` to snowball key follow-up and foundational works missed by lexical/vector recall.
+4. Verify candidate details in full text via `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` before ranking and citing.
 
 ## Natural-Language Research Question (Raw Chunks)
 

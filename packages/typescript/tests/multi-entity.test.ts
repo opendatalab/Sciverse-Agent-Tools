@@ -111,6 +111,18 @@ describe("多实体 SDK", () => {
       ],
     });
     await expect(client.search({ collection: "patents", year_from: 2022 })).rejects.toThrow("year_from");
+    await expect(client.search({ collection: "patents", sub_queries: 3 })).rejects.toThrow("sub_queries");
+    await expect(client.search({ query: "x", sub_queries: 6 })).rejects.toThrow("sub_queries");
     await expect(client.search({ query: "x", response_profile: "bad" })).rejects.toThrow("response_profile");
+
+    await client.search({ query: "complex question", mode: "rrf", sub_queries: 3 });
+    expect(bodies.at(-1)).toEqual({
+      collection: "papers",
+      query: "complex question",
+      mode: "rrf",
+      sub_queries: 3,
+      page_size: 10,
+      response_profile: "compact",
+    });
   });
 });

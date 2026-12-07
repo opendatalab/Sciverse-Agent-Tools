@@ -5,7 +5,7 @@ export const OPENAI_TOOLS = [
     "type": "function",
     "function": {
       "name": "search",
-      "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
+      "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文，语义命中同时携带 offset 与 page_no，\n可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。\n按作者查论文时勿将作者姓名放进 query（query 不检索 author 字段），请留空 query 或只写主题词并配 author match 过滤；\n开放式高召回调研建议使用 mode=\"rrf\"（可配 sub_queries=3）+ exclude_ids 多轮检索并结合 list_paper_relations 扩引文。\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带原始正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -13,8 +13,8 @@ export const OPENAI_TOOLS = [
           "query": {
             "type": "string",
             "maxLength": 2048,
-            "description": "检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。",
-            "x-en-description": "Search query — keywords, natural-language research question, exact paper title, DOI, arXiv ID, citation string, or boolean expression (AND/OR/NOT). May be omitted when filtering only."
+            "description": "检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空；注意 query 不检索 author 字段，按作者筛选请用 filters。",
+            "x-en-description": "Search query — keywords, natural-language research question, exact paper title, DOI, arXiv ID, citation string, or boolean expression (AND/OR/NOT). May be omitted when filtering only; do not put author names here (use filters on author instead)."
           },
           "collection": {
             "type": "string",
@@ -66,6 +66,13 @@ export const OPENAI_TOOLS = [
             "description": "路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。",
             "x-en-description": "Routing mode — auto (recommended default), rrf (dual-engine fusion), meta (metadata lexical only), or agentic (semantic chunks only, papers only)."
           },
+          "sub_queries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "可选，仅 collection=papers 语义通道生效（0-5）；开启多路 LLM 查询改写以提升复杂科研问句召回（如 3），服务端自动放宽语义通道超时预算。",
+            "x-en-description": "Optional LLM query-rewriting fan-out for semantic retrieval (0-5, papers only; e.g. 3 for complex research questions); server automatically extends the semantic timeout budget."
+          },
           "response_profile": {
             "type": "string",
             "enum": [
@@ -73,8 +80,8 @@ export const OPENAI_TOOLS = [
               "standard"
             ],
             "default": "compact",
-            "description": "响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。",
-            "x-en-description": "Response profile — compact (default, token-efficient with cleaned snippet, deduped authors, and has_fulltext flag) or standard (full raw fields)."
+            "description": "响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者、has_fulltext 标志以及语义命中时的 offset/page_no，省 Token）、standard（完整原始字段）。",
+            "x-en-description": "Response profile — compact (default, token-efficient with cleaned snippet, deduped authors, has_fulltext flag, and offset/page_no on semantic hits) or standard (full raw fields)."
           },
           "max_snippet_chars": {
             "type": "integer",
@@ -105,8 +112,8 @@ export const OPENAI_TOOLS = [
           "filters": {
             "type": "array",
             "maxItems": 128,
-            "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。",
-            "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase).",
+            "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
+            "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase). Filter authors via field=\"author\" + operator=\"match\" (keep author names out of query), and venue abbreviations via field=\"publication_venue_name_unified\" + operator=\"match_phrase\" rather than \"eq\".",
             "items": {
               "type": "object",
               "required": [
@@ -192,7 +199,7 @@ export const OPENAI_TOOLS = [
     "type": "function",
     "function": {
       "name": "search_metadata",
-      "description": "常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
+      "description": "常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。按作者查论文时勿将作者姓名放入 query（query 不检索 author 字段），请留空 query 或只填主题词并配合 author FILTER_OP_MATCH；按会议/期刊简称（如 ACL、NeurIPS）筛选请用 publication_venue_name_unified + FILTER_OP_MATCH_PHRASE 或先调 list_catalog 确认规范名。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -495,7 +502,7 @@ export const OPENAI_TOOLS = [
     "type": "function",
     "function": {
       "name": "list_paper_relations",
-      "description": "分页返回某篇论文的引用关系完整列表。citations/references/related_works 是无界数组\n（单篇最大 34 万条），在 search_metadata 中**不可投影**，取这些列表只能用本接口。\n适用：「论文 X 引用了哪些文献」（relation=REFERENCES）、「哪些文献引用了论文 X」\n（relation=CITATIONS）、「与论文 X 相关的工作」（relation=RELATED_WORKS）。\n注意：CITATIONS（被引：谁引用了我）与 REFERENCES（参考文献：我引用了谁）方向相反。\n典型链路：先 search_metadata / semantic_search 拿到 unique_id，再用本接口按 relation 分页。\n两个上限（仅 CITATIONS 可能触发；REFERENCES/RELATED_WORKS 实测最大 11833/20 条）：\n关系数超 10000 返回 429；page×page_size 超 10000 返回 400。两种情况都改用\nsearch_metadata 的 filters 传 references_unique_id 反查——可深翻页并任意排序。\ntotal_count 为库内命中数（不含指向库外论文的边），与论文自身 citation_count 可能有 ±1% 差异。",
+      "description": "分页返回某篇论文的引用关系完整列表。citations/references/related_works 是无界数组\n（单篇最大 34 万条），在 search_metadata 中**不可投影**，取这些列表只能用本接口。\n适用：「论文 X 引用了哪些文献」（relation=REFERENCES）、「哪些文献引用了论文 X」\n（relation=CITATIONS）、「与论文 X 相关的工作」（relation=RELATED_WORKS）。\n注意：CITATIONS（被引：谁引用了我）与 REFERENCES（参考文献：我引用了谁）方向相反。\n典型链路：先 search / search_metadata / semantic_search 拿到 unique_id，再用本接口按 relation 分页。\n两个上限（仅 CITATIONS 可能触发；REFERENCES/RELATED_WORKS 实测最大 11833/20 条）：\n关系数超 10000 返回 429；page×page_size 超 10000 返回 400。两种情况都改用\nsearch_metadata 的 filters 传 references_unique_id 反查——可深翻页并任意排序。\ntotal_count 为库内命中数（不含指向库外论文的边），与论文自身 citation_count 可能有 ±1% 差异。",
       "parameters": {
         "type": "object",
         "required": [
@@ -505,7 +512,7 @@ export const OPENAI_TOOLS = [
         "properties": {
           "unique_id": {
             "type": "string",
-            "description": "目标论文 unique_id（如 paper:10.1038/xxx），来自 search_metadata / semantic_search；勿传 doc_id。"
+            "description": "目标论文 unique_id（如 paper:10.1038/xxx），来自 search / search_metadata / semantic_search；勿传 doc_id。"
           },
           "relation": {
             "type": "string",
@@ -553,7 +560,7 @@ export const OPENAI_TOOLS = [
     "type": "function",
     "function": {
       "name": "read_content",
-      "description": "按 Unicode 码点区间读取文献原文片段（offset/limit 均以码点计，与 Python len 一致，不是字节）。\n通常配合 semantic_search 返回的 doc_id/offset 使用，用于扩展上下文（往前/往后读更多文本）。\n返回：UTF-8 文本片段、bytes_returned（text 的 UTF-8 字节数，仅供参考）、\nnext_offset（下一段起始码点偏移，翻页请用它而不是 bytes_returned）、是否还有后续。\n服务端行为：limit 超过 524288 时静默钳制；未传 offset 时服务端返回整篇全文并忽略 limit——\nSDK / MCP server 会自动补 offset=0、limit=4096，直接调 HTTP 时务必显式传 offset。",
+      "description": "按 Unicode 码点区间读取文献原文片段（offset/limit 均以码点计，与 Python len 一致，不是字节）。\n通常配合 search 或 semantic_search 返回的 doc_id/offset 使用，用于围绕命中片段前后扩展上下文：\n当命中结果带有正文 offset 时，建议传 offset = max(0, hit.offset - 800)、limit = 4096 精准扩窗，\n避免默认从 offset=0 读引言而漏掉正文深处证据。\n返回：UTF-8 文本片段、bytes_returned（text 的 UTF-8 字节数，仅供参考）、\nnext_offset（下一段起始码点偏移，翻页请用它而不是 bytes_returned）、是否还有后续。\n服务端行为：limit 超过 524288 时静默钳制；未传 offset 时服务端返回整篇全文并忽略 limit——\nSDK / MCP server 会自动补 offset=0、limit=4096，直接调 HTTP 时务必显式传 offset。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -569,14 +576,14 @@ export const OPENAI_TOOLS = [
           },
           "doc_id": {
             "type": "string",
-            "description": "文献 ID（来自 search_metadata / semantic_search）。"
+            "description": "文献 ID（来自 search / search_metadata / semantic_search）。"
           },
           "offset": {
             "type": "integer",
             "format": "int64",
             "default": 0,
             "minimum": 0,
-            "description": "起始 Unicode 码点偏移，直接使用 semantic_search 返回的 offset。默认 0。"
+            "description": "起始 Unicode 码点偏移。命中结果来自 search 或 semantic_search 且含 offset 时，建议用 max(0, hit.offset - 800) 围绕命中片段扩窗；默认 0。"
           },
           "limit": {
             "type": "integer",
@@ -616,7 +623,7 @@ export const OPENAI_TOOLS = [
 export const ANTHROPIC_TOOLS = [
   {
     "name": "search",
-    "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
+    "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文，语义命中同时携带 offset 与 page_no，\n可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。\n按作者查论文时勿将作者姓名放进 query（query 不检索 author 字段），请留空 query 或只写主题词并配 author match 过滤；\n开放式高召回调研建议使用 mode=\"rrf\"（可配 sub_queries=3）+ exclude_ids 多轮检索并结合 list_paper_relations 扩引文。\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带原始正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -624,8 +631,8 @@ export const ANTHROPIC_TOOLS = [
         "query": {
           "type": "string",
           "maxLength": 2048,
-          "description": "检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。",
-          "x-en-description": "Search query — keywords, natural-language research question, exact paper title, DOI, arXiv ID, citation string, or boolean expression (AND/OR/NOT). May be omitted when filtering only."
+          "description": "检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空；注意 query 不检索 author 字段，按作者筛选请用 filters。",
+          "x-en-description": "Search query — keywords, natural-language research question, exact paper title, DOI, arXiv ID, citation string, or boolean expression (AND/OR/NOT). May be omitted when filtering only; do not put author names here (use filters on author instead)."
         },
         "collection": {
           "type": "string",
@@ -677,6 +684,13 @@ export const ANTHROPIC_TOOLS = [
           "description": "路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。",
           "x-en-description": "Routing mode — auto (recommended default), rrf (dual-engine fusion), meta (metadata lexical only), or agentic (semantic chunks only, papers only)."
         },
+        "sub_queries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "可选，仅 collection=papers 语义通道生效（0-5）；开启多路 LLM 查询改写以提升复杂科研问句召回（如 3），服务端自动放宽语义通道超时预算。",
+          "x-en-description": "Optional LLM query-rewriting fan-out for semantic retrieval (0-5, papers only; e.g. 3 for complex research questions); server automatically extends the semantic timeout budget."
+        },
         "response_profile": {
           "type": "string",
           "enum": [
@@ -684,8 +698,8 @@ export const ANTHROPIC_TOOLS = [
             "standard"
           ],
           "default": "compact",
-          "description": "响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。",
-          "x-en-description": "Response profile — compact (default, token-efficient with cleaned snippet, deduped authors, and has_fulltext flag) or standard (full raw fields)."
+          "description": "响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者、has_fulltext 标志以及语义命中时的 offset/page_no，省 Token）、standard（完整原始字段）。",
+          "x-en-description": "Response profile — compact (default, token-efficient with cleaned snippet, deduped authors, has_fulltext flag, and offset/page_no on semantic hits) or standard (full raw fields)."
         },
         "max_snippet_chars": {
           "type": "integer",
@@ -716,8 +730,8 @@ export const ANTHROPIC_TOOLS = [
         "filters": {
           "type": "array",
           "maxItems": 128,
-          "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。",
-          "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase).",
+          "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
+          "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase). Filter authors via field=\"author\" + operator=\"match\" (keep author names out of query), and venue abbreviations via field=\"publication_venue_name_unified\" + operator=\"match_phrase\" rather than \"eq\".",
           "items": {
             "type": "object",
             "required": [
@@ -800,7 +814,7 @@ export const ANTHROPIC_TOOLS = [
   },
   {
     "name": "search_metadata",
-    "description": "常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
+    "description": "常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。按作者查论文时勿将作者姓名放入 query（query 不检索 author 字段），请留空 query 或只填主题词并配合 author FILTER_OP_MATCH；按会议/期刊简称（如 ACL、NeurIPS）筛选请用 publication_venue_name_unified + FILTER_OP_MATCH_PHRASE 或先调 list_catalog 确认规范名。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -1094,7 +1108,7 @@ export const ANTHROPIC_TOOLS = [
   },
   {
     "name": "list_paper_relations",
-    "description": "分页返回某篇论文的引用关系完整列表。citations/references/related_works 是无界数组\n（单篇最大 34 万条），在 search_metadata 中**不可投影**，取这些列表只能用本接口。\n适用：「论文 X 引用了哪些文献」（relation=REFERENCES）、「哪些文献引用了论文 X」\n（relation=CITATIONS）、「与论文 X 相关的工作」（relation=RELATED_WORKS）。\n注意：CITATIONS（被引：谁引用了我）与 REFERENCES（参考文献：我引用了谁）方向相反。\n典型链路：先 search_metadata / semantic_search 拿到 unique_id，再用本接口按 relation 分页。\n两个上限（仅 CITATIONS 可能触发；REFERENCES/RELATED_WORKS 实测最大 11833/20 条）：\n关系数超 10000 返回 429；page×page_size 超 10000 返回 400。两种情况都改用\nsearch_metadata 的 filters 传 references_unique_id 反查——可深翻页并任意排序。\ntotal_count 为库内命中数（不含指向库外论文的边），与论文自身 citation_count 可能有 ±1% 差异。",
+    "description": "分页返回某篇论文的引用关系完整列表。citations/references/related_works 是无界数组\n（单篇最大 34 万条），在 search_metadata 中**不可投影**，取这些列表只能用本接口。\n适用：「论文 X 引用了哪些文献」（relation=REFERENCES）、「哪些文献引用了论文 X」\n（relation=CITATIONS）、「与论文 X 相关的工作」（relation=RELATED_WORKS）。\n注意：CITATIONS（被引：谁引用了我）与 REFERENCES（参考文献：我引用了谁）方向相反。\n典型链路：先 search / search_metadata / semantic_search 拿到 unique_id，再用本接口按 relation 分页。\n两个上限（仅 CITATIONS 可能触发；REFERENCES/RELATED_WORKS 实测最大 11833/20 条）：\n关系数超 10000 返回 429；page×page_size 超 10000 返回 400。两种情况都改用\nsearch_metadata 的 filters 传 references_unique_id 反查——可深翻页并任意排序。\ntotal_count 为库内命中数（不含指向库外论文的边），与论文自身 citation_count 可能有 ±1% 差异。",
     "input_schema": {
       "type": "object",
       "required": [
@@ -1104,7 +1118,7 @@ export const ANTHROPIC_TOOLS = [
       "properties": {
         "unique_id": {
           "type": "string",
-          "description": "目标论文 unique_id（如 paper:10.1038/xxx），来自 search_metadata / semantic_search；勿传 doc_id。"
+          "description": "目标论文 unique_id（如 paper:10.1038/xxx），来自 search / search_metadata / semantic_search；勿传 doc_id。"
         },
         "relation": {
           "type": "string",
@@ -1149,7 +1163,7 @@ export const ANTHROPIC_TOOLS = [
   },
   {
     "name": "read_content",
-    "description": "按 Unicode 码点区间读取文献原文片段（offset/limit 均以码点计，与 Python len 一致，不是字节）。\n通常配合 semantic_search 返回的 doc_id/offset 使用，用于扩展上下文（往前/往后读更多文本）。\n返回：UTF-8 文本片段、bytes_returned（text 的 UTF-8 字节数，仅供参考）、\nnext_offset（下一段起始码点偏移，翻页请用它而不是 bytes_returned）、是否还有后续。\n服务端行为：limit 超过 524288 时静默钳制；未传 offset 时服务端返回整篇全文并忽略 limit——\nSDK / MCP server 会自动补 offset=0、limit=4096，直接调 HTTP 时务必显式传 offset。",
+    "description": "按 Unicode 码点区间读取文献原文片段（offset/limit 均以码点计，与 Python len 一致，不是字节）。\n通常配合 search 或 semantic_search 返回的 doc_id/offset 使用，用于围绕命中片段前后扩展上下文：\n当命中结果带有正文 offset 时，建议传 offset = max(0, hit.offset - 800)、limit = 4096 精准扩窗，\n避免默认从 offset=0 读引言而漏掉正文深处证据。\n返回：UTF-8 文本片段、bytes_returned（text 的 UTF-8 字节数，仅供参考）、\nnext_offset（下一段起始码点偏移，翻页请用它而不是 bytes_returned）、是否还有后续。\n服务端行为：limit 超过 524288 时静默钳制；未传 offset 时服务端返回整篇全文并忽略 limit——\nSDK / MCP server 会自动补 offset=0、limit=4096，直接调 HTTP 时务必显式传 offset。",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -1165,14 +1179,14 @@ export const ANTHROPIC_TOOLS = [
         },
         "doc_id": {
           "type": "string",
-          "description": "文献 ID（来自 search_metadata / semantic_search）。"
+          "description": "文献 ID（来自 search / search_metadata / semantic_search）。"
         },
         "offset": {
           "type": "integer",
           "format": "int64",
           "default": 0,
           "minimum": 0,
-          "description": "起始 Unicode 码点偏移，直接使用 semantic_search 返回的 offset。默认 0。"
+          "description": "起始 Unicode 码点偏移。命中结果来自 search 或 semantic_search 且含 offset 时，建议用 max(0, hit.offset - 800) 围绕命中片段扩窗；默认 0。"
         },
         "limit": {
           "type": "integer",

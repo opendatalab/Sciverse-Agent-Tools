@@ -20,9 +20,15 @@ Key arguments:
 - `collection`: `papers` (default), `books`, `patents`, `authors`, or `sources`.
 - `year_from` / `year_to`: Inclusive publication year bounds (papers only); translated to `publication_published_year` filters and passed through losslessly to semantic retrieval.
 - `mode`: `auto` (default), `rrf` (dual-engine fusion), `meta`, or `agentic`.
-- `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, generates `snippet`/`snippet_source`, and sets explicit `has_fulltext`) or `standard`.
+- `sub_queries`: Optional LLM query-rewriting fan-out (`0`–`5`, papers only; e.g. `3` for complex natural-language research questions). The server automatically extends the semantic timeout budget when enabled.
+- `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, generates `snippet`/`snippet_source`, includes `offset`/`page_no` on semantic hits, and sets explicit `has_fulltext`) or `standard`.
 - `exclude_ids`: List of seen DOIs, `unique_id`s, or `doc_id`s to skip in multi-turn follow-up searches.
-- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`; `sort[].order` accepts `desc`/`asc`).
+- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`/`match`/`match_phrase`; `sort[].order` accepts `desc`/`asc`).
+
+### Author & Venue Filtering Pitfalls
+
+- **Author queries**: `query` searches title/abstract/venue/keywords, **not** the `author` field. Putting an author name into `query` causes severe false negatives. Leave `query` empty (or topic-only) and pass `{"field": "author", "operator": "FILTER_OP_MATCH", "value": "Geoffrey Hinton"}` in `filters`.
+- **Venue abbreviations**: `publication_venue_name_unified` stores canonical full names, so exact `FILTER_OP_EQ` on abbreviations like `ACL`, `NAACL`, `NeurIPS`, or `SPLASH` often returns 0 hits. Use `FILTER_OP_MATCH_PHRASE` (e.g. `{"field": "publication_venue_name_unified", "operator": "FILTER_OP_MATCH_PHRASE", "value": "Neural Information Processing Systems"}`) or inspect canonical names with `list_catalog` first.
 
 ## list_catalog
 
@@ -52,7 +58,7 @@ years, journals, subjects, DOI, OA status, or metadata fields.
 node scripts/search_metadata.mjs '{
   "query": "transformer",
   "filters": [
-    {"field":"author","operator":"FILTER_OP_IN","value":["Hinton"]},
+    {"field":"author","operator":"FILTER_OP_MATCH","value":"Hinton"},
     {"field":"publication_published_year","operator":"FILTER_OP_GTE","value":2020}
   ],
   "page_size": 10
@@ -121,7 +127,7 @@ node scripts/list_paper_relations.mjs '{
 }'
 ```
 
-- `unique_id` (required): from a `search_metadata` / `semantic_search` result (not `doc_id`).
+- `unique_id` (required): from a `search` / `search_metadata` / `semantic_search` result (not `doc_id`).
 - `relation` (required): `CITATIONS` (who cites this paper) / `REFERENCES` (what this paper
   cites — opposite direction) / `RELATED_WORKS`.
 - `sort`: optional `CITATION_COUNT_DESC` / `CITATION_COUNT_ASC` (attaches `citation_count` per item).

@@ -112,7 +112,7 @@ export function toUnifiedSearchPayload(args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) argumentError("参数必须是 JSON 对象");
   const allowed = [
     "query", "collection", "year_from", "year_to", "page_size", "page",
-    "mode", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "mode", "sub_queries", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
     "filters", "sort", "facets", "fields", "cursor",
   ];
   for (const key of Object.keys(args)) {
@@ -129,6 +129,12 @@ export function toUnifiedSearchPayload(args) {
   if (args.max_snippet_chars !== undefined) {
     if (typeof args.max_snippet_chars !== "number" || !Number.isInteger(args.max_snippet_chars) || args.max_snippet_chars < 100 || args.max_snippet_chars > 4000) {
       argumentError("max_snippet_chars 必须是 100-4000 的整数");
+    }
+  }
+  if (args.sub_queries !== undefined && args.sub_queries !== null) {
+    if (collection !== "papers") argumentError("sub_queries 仅支持 papers");
+    if (typeof args.sub_queries !== "number" || !Number.isInteger(args.sub_queries) || args.sub_queries < 0 || args.sub_queries > 5) {
+      argumentError("sub_queries 必须是 0-5 的整数");
     }
   }
   for (const yearKey of ["year_from", "year_to"]) {
@@ -153,7 +159,7 @@ export function toUnifiedSearchPayload(args) {
     response_profile: args.response_profile ?? "compact",
   };
   for (const k of [
-    "query", "page", "mode", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "query", "page", "mode", "sub_queries", "max_snippet_chars", "exclude_ids", "indexed_in",
     "sort", "facets", "fields", "cursor",
   ]) {
     if (args[k] !== undefined && args[k] !== null) out[k] = args[k];

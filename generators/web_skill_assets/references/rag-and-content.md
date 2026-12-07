@@ -52,20 +52,22 @@ expand the original source text.
 ## read_content
 
 Use to read source text around a `doc_id` and Unicode code-point `offset`, usually from a
-`semantic_search` hit.
+`search` (including `compact` mode) or `semantic_search` hit. When a hit provides a passage
+`offset`, pass `offset = max(0, hit.offset - 800)` so you read surrounding context before and
+after the matched snippet rather than starting at `offset = 0` (introduction).
 
 ```bash
 node scripts/read_content.mjs '{
   "doc_id": "...",
-  "offset": 12000,
-  "limit": 8192
+  "offset": 11200,
+  "limit": 4096
 }'
 ```
 
 Common arguments:
 
 - `doc_id`: required.
-- `offset`: Unicode code-point offset (pass a `semantic_search` hit's `offset` as-is); default 0. The script sends this default explicitly.
+- `offset`: Unicode code-point offset (when expanding a `search` or `semantic_search` hit, pass `max(0, hit.offset - 800)`); default 0. The script sends this default explicitly.
 - `limit`: number of Unicode code points; default 4096, server cap 524288 (silently clamped). Keep it at or below 16384 in LLM contexts.
 
 When `more` is true, continue with `next_offset` only if the user needs more

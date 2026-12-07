@@ -35,7 +35,7 @@ const UNIFIED_MODES = ["auto", "rrf", "meta", "agentic"] as const;
 const RESPONSE_PROFILES = ["compact", "standard"] as const;
 const UNIFIED_SEARCH_KEYS = [
   "query", "collection", "year_from", "year_to", "page_size", "page",
-  "mode", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
+  "mode", "sub_queries", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
   "filters", "sort", "facets", "fields", "cursor",
 ] as const;
 const CANONICAL_SEARCH_KEYS = [
@@ -83,6 +83,19 @@ function toUnifiedSearchPayload(args: Record<string, unknown>): Record<string, u
       throw new Error("max_snippet_chars must be an integer from 100 to 4000");
     }
   }
+  if (args.sub_queries !== undefined && args.sub_queries !== null) {
+    if (collection !== "papers") {
+      throw new Error("sub_queries is only supported for collection papers");
+    }
+    if (
+      typeof args.sub_queries !== "number" ||
+      !Number.isInteger(args.sub_queries) ||
+      args.sub_queries < 0 ||
+      args.sub_queries > 5
+    ) {
+      throw new Error("sub_queries must be an integer from 0 to 5");
+    }
+  }
   for (const yearKey of ["year_from", "year_to"] as const) {
     const val = args[yearKey];
     if (val === undefined || val === null) continue;
@@ -128,7 +141,7 @@ function toUnifiedSearchPayload(args: Record<string, unknown>): Record<string, u
     response_profile: args.response_profile ?? "compact",
   };
   for (const key of [
-    "query", "page", "mode", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "query", "page", "mode", "sub_queries", "max_snippet_chars", "exclude_ids", "indexed_in",
     "sort", "facets", "fields", "cursor",
   ] as const) {
     if (args[key] !== undefined && args[key] !== null) {

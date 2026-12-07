@@ -23,17 +23,19 @@ tool protocol. Keep answers grounded in returned `doc_id`, title, and excerpts.
 
 ## Default Workflow
 
-1. For general search (keywords, DOIs, exact titles, citation strings, or natural-language questions), start with `search` (defaults to `compact` profile and `page_size=10`; supports `year_from`/`year_to` and `exclude_ids`).
+1. For general search (keywords, DOIs, exact titles, citation strings, or natural-language questions), start with `search` (defaults to `compact` profile and `page_size=10`; supports `year_from`/`year_to`, `sub_queries`, and `exclude_ids`).
 2. For ambiguous field names or enum values before complex filtering, call `list_catalog`.
 3. For complex multi-field filtering, `facets`, or `cursor` deep pagination, use `search_metadata`.
 4. When raw passage-level chunks scoped by `filters.doc_id` are strictly needed, use `semantic_search`.
-5. For promising hits with `has_fulltext: true` / `doc_id`, expand context with `read_content`.
+5. For promising hits with `has_fulltext: true` / `doc_id`, expand context with `read_content` — if the hit returns a passage `offset`, pass `offset = max(0, hit.offset - 800)` instead of defaulting to `0`.
 6. For figures or tables referenced by Markdown image placeholders, use `get_resource`.
 
 ## Guardrails
 
 - Do not use Sciverse for general web search, news, or non-scientific content.
 - Cite paper-based claims with `doc_id` and title.
+- **Never put author names in `query`** (`query` does not search `author`); leave `query` empty or topic-only and filter `author` with `FILTER_OP_MATCH` (`match`).
+- **Do not use `FILTER_OP_EQ` on venue abbreviations** (e.g. `ACL`, `NeurIPS`, `NAACL`); use `publication_venue_name_unified` with `FILTER_OP_MATCH_PHRASE` or inspect canonical venue names via `list_catalog`.
 - Prefer exact filters only after checking the catalog when field names are
   uncertain.
 - Run bundled scripts from this skill directory, or use absolute paths to the

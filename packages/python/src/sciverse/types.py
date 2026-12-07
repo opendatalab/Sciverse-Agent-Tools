@@ -34,7 +34,7 @@ class Mode(Enum):
 
 class ResponseProfile(Enum):
     """
-    响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。
+    响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者、has_fulltext 标志以及语义命中时的 offset/page_no，省 Token）、standard（完整原始字段）。
     """
 
     compact = "compact"
@@ -72,7 +72,7 @@ class UnifiedSearchRequest(BaseModel):
     )
     query: str | None = Field(
         None,
-        description="检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。",
+        description="检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空；注意 query 不检索 author 字段，按作者筛选请用 filters。",
         max_length=2048,
     )
     collection: Collection | None = Field(
@@ -95,9 +95,15 @@ class UnifiedSearchRequest(BaseModel):
         Mode.auto,
         description="路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。",
     )
+    sub_queries: int | None = Field(
+        None,
+        description="可选，仅 collection=papers 语义通道生效（0-5）；开启多路 LLM 查询改写以提升复杂科研问句召回（如 3），服务端自动放宽语义通道超时预算。",
+        ge=0,
+        le=5,
+    )
     response_profile: ResponseProfile | None = Field(
         ResponseProfile.compact,
-        description="响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。",
+        description="响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者、has_fulltext 标志以及语义命中时的 offset/page_no，省 Token）、standard（完整原始字段）。",
     )
     max_snippet_chars: int | None = Field(
         600,
@@ -117,7 +123,7 @@ class UnifiedSearchRequest(BaseModel):
     )
     filters: list[Filter] | None = Field(
         None,
-        description="可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。",
+        description="可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
         max_length=128,
     )
     sort: list[SortItem] | None = Field(

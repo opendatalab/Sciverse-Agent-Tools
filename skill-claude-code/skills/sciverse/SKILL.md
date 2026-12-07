@@ -77,13 +77,19 @@ and natural-language research questions between structured metadata retrieval an
 semantic chunk retrieval with cross-version deduplication and safe fallback.
 Year, citation_count, publication_venue_type, and metadata_type filters pass through
 losslessly to semantic retrieval. Supports papers (default), books, patents, authors,
-and sources, returning a token-efficient compact profile (10 results) by default.
-Prefer this tool for general search; use search_metadata only for complex multi-field
-filtering or cursor deep pagination, or pass mode="agentic" when passage chunks are strictly required.
+and sources, returning a token-efficient compact profile (10 results) by default;
+semantic hits also carry offset and page_no so you can expand surrounding text via
+read_content(doc_id, offset=max(0, offset - 800)).
+Do not put author names in query (query does not search the author field — use filters
+on author with operator "match" and keep query empty or topic-only). For broad
+literature discovery, combine mode="rrf" (optionally sub_queries=3), exclude_ids
+across turns, and list_paper_relations for citation snowballing.
+Use search_metadata only for complex multi-field filtering or cursor deep pagination,
+or pass mode="agentic" when passage chunks are strictly required.
 
 ### search_metadata
 
-For general search, prefer the unified "search" tool; use search_metadata for complex multi-field filters, custom sorting, facets, or cursor deep pagination. Search metadata in one collection: papers, books, patents, authors or sources. Use list_catalog to discover authorized fields before choosing filters, sort and fields. Supports keywords, allow_relaxation, cursor pagination and facets; no implicit field sorting. Returns results, total_count, next_cursor and recall with collection-specific fields. Use read_content for paper/book/patent text and semantic_search for paper semantic retrieval. Author/source IDs cannot be used to read content.
+For general search, prefer the unified "search" tool; use search_metadata for complex multi-field filters, custom sorting, facets, or cursor deep pagination. Search metadata in one collection: papers, books, patents, authors or sources. Use list_catalog to discover authorized fields before choosing filters, sort and fields. Never put author names in query (query does not search the author field — leave query empty or topic-only and filter author with FILTER_OP_MATCH); for venue abbreviations (e.g. ACL, NeurIPS), use publication_venue_name_unified with FILTER_OP_MATCH_PHRASE rather than FILTER_OP_EQ or inspect canonical names via list_catalog. Supports keywords, allow_relaxation, cursor pagination and facets; no implicit field sorting. Returns results, total_count, next_cursor and recall with collection-specific fields. Use read_content for paper/book/patent text and semantic_search for paper semantic retrieval. Author/source IDs cannot be used to read content.
 
 ### semantic_search
 
@@ -123,7 +129,7 @@ Use when: "What does paper X cite?" (relation=REFERENCES), "Which papers cite
 paper X?" (relation=CITATIONS), "Works related to paper X" (relation=RELATED_WORKS).
 Note: CITATIONS (incoming: who cites me) and REFERENCES (outgoing: who I cite)
 are opposite directions.
-Typical chain: get unique_id from search_metadata / semantic_search, then paginate
+Typical chain: get unique_id from search / search_metadata / semantic_search, then paginate
 here by relation.
 Two limits (CITATIONS only; REFERENCES/RELATED_WORKS max out at 11833/20 in practice):
 more than 10000 relations returns 429; page*page_size above 10000 returns 400.
@@ -136,8 +142,11 @@ citation_count by about 1%.
 
 Read a range of a paper, book, or patent’s original text addressed in Unicode code
 points (offset/limit count characters like Python len(), not bytes).
-Typically used with a doc_id/offset returned by semantic_search or search_metadata to
-expand context (read more text before or after a chunk).
+Typically used with a doc_id and offset returned by search, semantic_search, or
+search_metadata to expand context around a matched passage. When a search or
+semantic_search hit provides an offset, pass offset = max(0, hit.offset - 800)
+(with e.g. limit=4096) to read both before and after the matched snippet rather than
+defaulting to offset=0 (introduction).
 Returns: text fragment, bytes_returned (UTF-8 byte length of text, for
 reference only), text_length, next_offset (code-point offset of the next fragment —
 page with it, never with bytes_returned), more (boolean).
@@ -185,8 +194,27 @@ MCP: set SCIVERSE_ENABLE_LEGACY_TOOLS=true and restart to restore the legacy too
 
 ```
 search(query="How do solid-state electrolytes stabilize lithium metal interfaces?", year_from=2023, page_size=10)
-    └─▶ compact items with cleaned snippet, has_fulltext, doi/unique_id, doc_id
+    └─▶ compact items with cleaned snippet, has_fulltext, offset/page_no, doi/unique_id, doc_id
+    └─▶ verify passage in context: read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)
     └─▶ follow-up turn: pass exclude_ids=[...seen DOIs...] to avoid duplicates
+```
+
+**0b. Broad / high-recall literature discovery (multi-hop):**
+
+```
+search(query="...", mode="rrf", sub_queries=3, page_size=20)
+    └─▶ follow-up reformulated search(..., exclude_ids=[...seen DOIs...])
+    └─▶ snowball from top seeds: list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")
+    └─▶ expand matched evidence: read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)
+```
+
+**0c. Filter by author or venue (avoid common pitfalls):**
+
+```
+# NEVER put author names into query (query does not search the author field):
+search(query="", filters=[{field: "author", operator: "match", value: "Geoffrey Hinton"}])
+# Avoid exact EQ on venue abbreviations (ACL / NeurIPS / NAACL) — use match_phrase or check list_catalog:
+search(query="diffusion models", filters=[{field: "publication_venue_name_unified", operator: "match_phrase", value: "Neural Information Processing Systems"}])
 ```
 
 **1. Natural-language RAG (when raw chunks are strictly required):**
@@ -315,14 +343,21 @@ search_metadata(collection="authors", filters=[{field: "orcid", operator: "FILTE
   and returns a compact token-saving view (`has_fulltext`, cleaned `snippet`).
   Fall back to `search_metadata` for complex multi-field filters/facets/cursor paging,
   or `semantic_search` when raw `filters.doc_id`-scoped chunks are strictly needed.
+- **Never put author names in `query`**: `query` does not search `author`.
+  Keep `query` empty (or topic-only) and filter via `author` + `FILTER_OP_MATCH` (`match`).
+- **Avoid `FILTER_OP_EQ` on venue abbreviations** (e.g. `ACL`, `NAACL`, `NeurIPS`):
+  use `publication_venue_name_unified` with `FILTER_OP_MATCH_PHRASE` or check canonical
+  names with `list_catalog` first.
 - **When stuck on a field name**: call `list_catalog` instead of guessing.
   Field name typos return 400 with a clear message, but waste a turn.
-- **Before reading a paper's fulltext**: check `is_content_accessible` on the
-  `search_metadata` hit — `true` means the paper has fulltext AND you're authorized,
-  so `read_content(doc_id, ...)` will work; `false` means no fulltext or no permission.
-- **When a chunk looks promising but truncated**: `read_content(doc_id, offset)`
-  to expand. `read_content` returns `more: true` when more text is available;
-  offset/limit are Unicode code points (not bytes) — page with `next_offset`.
+- **Before reading a paper's fulltext**: check `has_fulltext` (on `search` compact hits) or
+  `is_content_accessible` (on `search_metadata` hits) — `true` means `read_content(doc_id, ...)`
+  will work; `false` means no fulltext or no permission.
+- **When a snippet or chunk looks promising but truncated**: pass
+  `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` when `offset` is
+  present (rather than starting at `offset=0` in the introduction). `read_content` returns
+  `more: true` when more text is available; offset/limit are Unicode code points (not bytes) —
+  page with `next_offset`.
 - **Pagination**: `semantic_search` top_k allows up to 100, but `balanced`
   truncates to ~50 server-side — use `quality` (or `fast`) when you need more.
   At most ~3 chunks come back per paper, so a high top_k needs many distinct
