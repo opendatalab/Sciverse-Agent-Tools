@@ -1,3 +1,9 @@
+## [1.4.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.3.0...v1.4.0) (2026-12-07)
+
+### Features
+
+* **search:** expose sub_queries and strengthen agent retrieval guidance ([#45](https://github.com/opendatalab/Sciverse-Agent-Tools/issues/45)) ([353fe38](https://github.com/opendatalab/Sciverse-Agent-Tools/commit/353fe3867df22c95954632a78a508e48140e1704))
+
 ## [1.3.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.2.0...v1.3.0) (2026-12-07)
 
 ### Features
