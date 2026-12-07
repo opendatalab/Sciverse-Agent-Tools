@@ -22,10 +22,10 @@ from .to_web_skill import copy_scripts
 SKILL_NAME = "sciverse-academic-retrieval"
 SKILL_SLUG = "academic-retrieval"
 SKILL_DESCRIPTION_EN = (
-    "Sciverse academic retrieval: metadata search across papers, books, authors, sources and patents, semantic "
-    "chunk retrieval for RAG, and character-range content reading (offsets in "
-    "Unicode code points). For agent "
-    "workflows that need citation-grade scientific literature."
+    "Sciverse academic retrieval: unified smart search across papers, books, authors, "
+    "sources and patents, structured metadata search, semantic chunk retrieval for RAG, "
+    "citation/reference pagination, and character-range content reading (offsets in "
+    "Unicode code points). For agent workflows that need citation-grade scientific literature."
 )
 
 
@@ -160,7 +160,15 @@ def generate_skill_md(openapi_path: Path, *, existing_version: str | None = None
         "",
         "## Recipes",
         "",
-        "**RAG flow (natural-language Q&A):**",
+        "**Unified search (recommended default):**",
+        "",
+        "```",
+        "search(query=\"How do solid-state electrolytes stabilize interfaces?\", year_from=2023, page_size=10)",
+        "    └─▶ compact items with cleaned snippet, has_fulltext, doi/unique_id, doc_id",
+        "    └─▶ follow-up turn: search(..., exclude_ids=[...seen DOIs...])",
+        "```",
+        "",
+        "**RAG flow (raw chunk retrieval):**",
         "",
         "```",
         "semantic_search(query=...) → hits[i].doc_id, hits[i].offset",

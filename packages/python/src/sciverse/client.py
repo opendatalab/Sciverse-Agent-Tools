@@ -18,6 +18,13 @@ _PASSTHROUGH = (
     "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
 )
 _COLLECTIONS = ("papers", "books", "authors", "sources", "patents")
+_UNIFIED_MODES = frozenset({"auto", "rrf", "meta", "agentic"})
+_RESPONSE_PROFILES = frozenset({"compact", "standard"})
+_UNIFIED_SEARCH_FIELDS = frozenset({
+    "query", "collection", "year_from", "year_to", "page_size", "page",
+    "mode", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "filters", "sort", "facets", "fields", "cursor",
+})
 _METADATA_FIELDS = frozenset((*_PASSTHROUGH, "filters", "sort", "cursor", "facets"))
 _RELATION_SORTS = frozenset({"CITATION_COUNT_DESC", "CITATION_COUNT_ASC"})
 _PAPER_FILTERS = ("title_contains", "abstract_contains", "authors", "year_from", "year_to", "journals", "subjects")
@@ -33,6 +40,102 @@ _SEMANTIC_MODE_MAP: dict[str, dict[str, Any]] = {
     "balanced": {"retrieval": "hybrid"},
     "quality": {"retrieval": "hybrid", "sub_queries": 3},
 }
+
+
+def _to_unified_search_payload(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """将统一检索参数（含 year_from/year_to 便捷参数）校验并映射为 POST /search 请求体。"""
+    unknown = kwargs.keys() - _UNIFIED_SEARCH_FIELDS
+    if unknown:
+        raise ValueError(f"Unknown search parameters: {', '.join(sorted(unknown))}")
+    collection = kwargs.get("collection") if kwargs.get("collection") is not None else "papers"
+    if not isinstance(collection, str) or collection not in _COLLECTIONS:
+        raise ValueError(f"collection must be one of {_COLLECTIONS}")
+
+    mode = kwargs.get("mode")
+    if mode is not None and (not isinstance(mode, str) or mode not in _UNIFIED_MODES):
+        raise ValueError(f"mode must be one of {sorted(_UNIFIED_MODES)}, got {mode!r}")
+
+    response_profile = kwargs.get("response_profile")
+    if response_profile is not None and (
+        not isinstance(response_profile, str) or response_profile not in _RESPONSE_PROFILES
+    ):
+        raise ValueError(
+            f"response_profile must be one of {sorted(_RESPONSE_PROFILES)}, got {response_profile!r}"
+        )
+
+    max_snippet_chars = kwargs.get("max_snippet_chars")
+    if max_snippet_chars is not None:
+        if type(max_snippet_chars) is not int or not 100 <= max_snippet_chars <= 4000:
+            raise ValueError("max_snippet_chars must be an integer between 100 and 4000")
+
+    for year_key in ("year_from", "year_to"):
+        val = kwargs.get(year_key)
+        if val is None:
+            continue
+        if collection != "papers":
+            raise ValueError(f"{year_key} is only supported for collection papers")
+        if type(val) is not int:
+            raise ValueError(f"{year_key} must be an integer, got {val!r}")
+
+    for list_key in ("exclude_ids", "indexed_in", "fields"):
+        val = kwargs.get(list_key)
+        if val is None:
+            continue
+        if not isinstance(val, list) or not all(isinstance(item, str) for item in val):
+            raise ValueError(f"{list_key} must be a list of strings")
+    if kwargs.get("indexed_in") and collection != "papers":
+        raise ValueError("indexed_in is only supported for collection papers")
+
+    for field, allowed_keys in (
+        ("filters", {"field", "operator", "value"}),
+        ("sort", {"field", "order"}),
+        ("facets", {"field", "size"}),
+    ):
+        entries = kwargs.get(field)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise ValueError(f"{field} must be an array")
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError(f"{field} entries must be objects")
+            unknown_keys = entry.keys() - allowed_keys
+            if unknown_keys:
+                names = ", ".join(sorted(str(key) for key in unknown_keys))
+                raise ValueError(f"Unknown {field} entry parameters: {names}")
+            if field == "facets":
+                size = entry.get("size", 10)
+                if type(size) is not int or not 1 <= size <= 50:
+                    raise ValueError("facets size must be an integer between 1 and 50")
+
+    body: dict[str, Any] = {
+        "collection": collection,
+        "page_size": kwargs["page_size"] if kwargs.get("page_size") is not None else 10,
+        "response_profile": response_profile if response_profile is not None else "compact",
+    }
+    for key in (
+        "query", "page", "mode", "max_snippet_chars", "exclude_ids", "indexed_in",
+        "sort", "facets", "fields", "cursor",
+    ):
+        if kwargs.get(key) is not None:
+            body[key] = kwargs[key]
+
+    filters: list[dict[str, Any]] = [dict(f) for f in (kwargs.get("filters") or [])]
+    if kwargs.get("year_from") is not None:
+        filters.append({
+            "field": "publication_published_year",
+            "operator": "FILTER_OP_GTE",
+            "value": kwargs["year_from"],
+        })
+    if kwargs.get("year_to") is not None:
+        filters.append({
+            "field": "publication_published_year",
+            "operator": "FILTER_OP_LTE",
+            "value": kwargs["year_to"],
+        })
+    if filters:
+        body["filters"] = filters
+    return body
 
 
 def _to_backend_payload(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -166,6 +269,19 @@ class AgentToolsClient:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+    async def search(self, **kwargs: Any) -> dict[str, Any]:
+        """POST /search：统一学术检索默认首选入口（双引擎智能路由 + 去重 + 回退）。
+
+        支持 papers（默认）/ books / patents / authors / sources；
+        默认注入 page_size=10 与 response_profile="compact" 节省上下文 Token；
+        支持便捷参数 year_from / year_to（仅 papers，自动转为年份过滤并可透传语义通道）
+        与 exclude_ids（多轮去重）。
+        """
+        body = _to_unified_search_payload(kwargs)
+        resp = await self._client.post("/search", json=body)
+        resp.raise_for_status()
+        return resp.json()
 
     async def search_metadata(self, **kwargs: Any) -> dict[str, Any]:
         """POST /meta-search：canonical 多实体检索，默认 papers，不注入排序。

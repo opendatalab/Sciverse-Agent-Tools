@@ -22,6 +22,47 @@ _SYNC_UNSUPPORTED = (
 )
 
 
+class SearchArgs(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    query: str | None = Field(None, description='检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。')
+    collection: str = Field('papers', description='目标实体集合：papers（默认，论文）、books（图书）、patents（专利）、authors（作者）、sources（期刊来源）。')
+    year_from: int | None = Field(None, description='起始发表年份（含，仅 collection=papers）。自动转为 publication_published_year >= year_from 且可无损透传语义通道。')
+    year_to: int | None = Field(None, description='截止发表年份（含，仅 collection=papers）。自动转为 publication_published_year <= year_to 且可无损透传语义通道。')
+    page_size: int = Field(10, description='每页返回条数（1-50，Agent 默认 10）。')
+    page: int = Field(1, description='浅分页页码（从 1 开始）。')
+    mode: str = Field('auto', description='路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。')
+    response_profile: str = Field('compact', description='响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。')
+    max_snippet_chars: int = Field(600, description='compact 模式下单条 snippet 最大字符数（100-4000，默认 600）。')
+    exclude_ids: list[str] | None = Field(None, description='多轮追问时排除已检索过的文献标识列表（兼容 DOI、unique_id 如 paper:10.xxxx/... 或 doc_id）。')
+    indexed_in: list[str] | None = Field(None, description='可选，限定论文收录来源白名单（仅 papers，如 ["openalex"]），保留双引擎智能路由。')
+    filters: list[dict[str, Any]] | None = Field(None, description='可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。')
+    sort: list[dict[str, Any]] | None = Field(None, description='可选排序规则；order 兼容标准名（SORT_ORDER_DESC/ASC）与简写（desc/asc）。')
+    facets: list[dict[str, Any]] | None = Field(None, description='可选分面聚合字段列表。')
+    fields: list[str] | None = Field(None, description='可选返回字段投影列表（如 ["fwci", "concepts"]）；compact 模式下也会保留此处显式请求的扩展字段。')
+    cursor: str | None = Field(None, description='可选深翻页游标（使用上页 next_cursor 原样续查，不与 page>1 共用）。')
+
+
+class SearchTool(BaseTool):
+    name: str = "search"
+    description: str = """Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、
+参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、
+自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。
+覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。
+常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；
+仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode="agentic" 或改用 semantic_search。
+"""
+    args_schema: type[BaseModel] = SearchArgs
+    client: Any = None
+
+    def _run(self, **kwargs: Any) -> Any:
+        raise NotImplementedError(_SYNC_UNSUPPORTED.format(name=self.name))
+
+    async def _arun(self, **kwargs: Any) -> Any:
+        if self.client is None:
+            raise ValueError(_NO_CLIENT)
+        return await self.client.search(**kwargs)
+
+
 class SearchMetadataArgs(BaseModel):
     model_config = ConfigDict(extra='forbid')
     fields: list[str] | None = Field(None, description='返回字段，须为当前collection已授权且可投影字段；省略返回默认字段集与授权交集。')
@@ -41,7 +82,7 @@ class SearchMetadataArgs(BaseModel):
 
 class SearchMetadataTool(BaseTool):
     name: str = "search_metadata"
-    description: str = """按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。"""
+    description: str = """常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。"""
     args_schema: type[BaseModel] = SearchMetadataArgs
     client: Any = None
 
@@ -65,7 +106,8 @@ class SemanticSearchArgs(BaseModel):
 
 class SemanticSearchTool(BaseTool):
     name: str = "semantic_search"
-    description: str = """自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。
+    description: str = """常规检索优先使用统一入口 search；仅当强要求直接返回论文原始正文切片（chunk）时使用本工具。
+自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。
 适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」
 不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。
 返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。
@@ -204,7 +246,7 @@ SDK / MCP server 包装层会做 base64 + mime 转换以便 agent 多模态使�
 
 
 
-TOOL_CLASSES: list[type[BaseTool]] = [SearchMetadataTool, SemanticSearchTool, ListCatalogTool, ListPaperRelationsTool, ReadContentTool, GetResourceTool]
+TOOL_CLASSES: list[type[BaseTool]] = [SearchTool, SearchMetadataTool, SemanticSearchTool, ListCatalogTool, ListPaperRelationsTool, ReadContentTool, GetResourceTool]
 
 
 def build_tools(client: Any) -> list[BaseTool]:

@@ -494,3 +494,45 @@ async def test_list_paper_relations_rejects_invalid_sort_and_id_types():
             await c.list_paper_relations(unique_id="paper:1", relation="CITATIONS", sort="INVALID")
         with pytest.raises(ValueError, match="id_types"):
             await c.list_paper_relations(unique_id="paper:1", relation="CITATIONS", id_types=[123])  # type: ignore[list-item]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_unified_search_defaults_and_year_translation():
+    route = respx.post("https://api.example/search").respond(200, json={"items": [], "total_count": 0})
+    async with AgentToolsClient(base_url="https://api.example", token="t") as c:
+        res = await c.search(
+            query="固态电池电解质界面稳定性",
+            year_from=2023,
+            year_to=2025,
+            exclude_ids=["10.1000/seen"],
+            indexed_in=["openalex"],
+            filters=[{"field": "citation_count", "operator": "gte", "value": 10}],
+        )
+    assert res == {"items": [], "total_count": 0}
+    assert json.loads(route.calls.last.request.content) == {
+        "collection": "papers",
+        "query": "固态电池电解质界面稳定性",
+        "page_size": 10,
+        "response_profile": "compact",
+        "exclude_ids": ["10.1000/seen"],
+        "indexed_in": ["openalex"],
+        "filters": [
+            {"field": "citation_count", "operator": "gte", "value": 10},
+            {"field": "publication_published_year", "operator": "FILTER_OP_GTE", "value": 2023},
+            {"field": "publication_published_year", "operator": "FILTER_OP_LTE", "value": 2025},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_unified_search_validation():
+    async with AgentToolsClient(base_url="https://api.example", token="t") as c:
+        with pytest.raises(ValueError, match="year_from"):
+            await c.search(collection="patents", year_from=2023)
+        with pytest.raises(ValueError, match="mode"):
+            await c.search(query="x", mode="bad")
+        with pytest.raises(ValueError, match="response_profile"):
+            await c.search(query="x", response_profile="full")
+        with pytest.raises(ValueError, match="Unknown search parameters"):
+            await c.search(query="x", unknown_key=1)

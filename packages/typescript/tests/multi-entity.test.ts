@@ -89,4 +89,28 @@ describe("多实体 SDK", () => {
     await client.listCatalog({ collection: "patents" });
     expect(urls[0]!.searchParams.get("collection")).toBe("patents");
   });
+  it("统一检索 search 默认 compact/page_size=10 并转换 year_from/year_to", async () => {
+    await client.search({
+      query: "纳流离子传输",
+      year_from: 2023,
+      year_to: 2025,
+      exclude_ids: ["10.1000/a"],
+      indexed_in: ["openalex"],
+    });
+    expect(urls.at(-1)!.pathname).toBe("/search");
+    expect(bodies.at(-1)).toEqual({
+      collection: "papers",
+      query: "纳流离子传输",
+      page_size: 10,
+      response_profile: "compact",
+      exclude_ids: ["10.1000/a"],
+      indexed_in: ["openalex"],
+      filters: [
+        { field: "publication_published_year", operator: "FILTER_OP_GTE", value: 2023 },
+        { field: "publication_published_year", operator: "FILTER_OP_LTE", value: 2025 },
+      ],
+    });
+    await expect(client.search({ collection: "patents", year_from: 2022 })).rejects.toThrow("year_from");
+    await expect(client.search({ query: "x", response_profile: "bad" })).rejects.toThrow("response_profile");
+  });
 });

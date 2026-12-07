@@ -108,6 +108,67 @@ export function validateCollection(collection, allowed = ["papers", "books", "au
   if (!allowed.includes(collection)) argumentError(`不支持 collection: ${collection}`);
 }
 
+export function toUnifiedSearchPayload(args) {
+  if (!args || typeof args !== "object" || Array.isArray(args)) argumentError("参数必须是 JSON 对象");
+  const allowed = [
+    "query", "collection", "year_from", "year_to", "page_size", "page",
+    "mode", "response_profile", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "filters", "sort", "facets", "fields", "cursor",
+  ];
+  for (const key of Object.keys(args)) {
+    if (!allowed.includes(key)) argumentError(`未知参数: ${key}`);
+  }
+  const collection = args.collection ?? "papers";
+  validateCollection(collection);
+  if (args.mode !== undefined && !["auto", "rrf", "meta", "agentic"].includes(args.mode)) {
+    argumentError("mode 仅支持 auto / rrf / meta / agentic");
+  }
+  if (args.response_profile !== undefined && !["compact", "standard"].includes(args.response_profile)) {
+    argumentError("response_profile 仅支持 compact / standard");
+  }
+  if (args.max_snippet_chars !== undefined) {
+    if (typeof args.max_snippet_chars !== "number" || !Number.isInteger(args.max_snippet_chars) || args.max_snippet_chars < 100 || args.max_snippet_chars > 4000) {
+      argumentError("max_snippet_chars 必须是 100-4000 的整数");
+    }
+  }
+  for (const yearKey of ["year_from", "year_to"]) {
+    const val = args[yearKey];
+    if (val === undefined || val === null) continue;
+    if (collection !== "papers") argumentError(`${yearKey} 仅支持 papers`);
+    if (typeof val !== "number" || !Number.isInteger(val)) argumentError(`${yearKey} 必须是整数`);
+  }
+  for (const listKey of ["exclude_ids", "indexed_in", "fields"]) {
+    const val = args[listKey];
+    if (val === undefined) continue;
+    if (!Array.isArray(val) || !val.every(v => typeof v === "string")) {
+      argumentError(`${listKey} 必须是字符串数组`);
+    }
+  }
+  if (Array.isArray(args.indexed_in) && args.indexed_in.length > 0 && collection !== "papers") {
+    argumentError("indexed_in 仅支持 papers");
+  }
+  const out = {
+    collection,
+    page_size: args.page_size ?? 10,
+    response_profile: args.response_profile ?? "compact",
+  };
+  for (const k of [
+    "query", "page", "mode", "max_snippet_chars", "exclude_ids", "indexed_in",
+    "sort", "facets", "fields", "cursor",
+  ]) {
+    if (args[k] !== undefined && args[k] !== null) out[k] = args[k];
+  }
+  const filters = Array.isArray(args.filters) ? args.filters.map(f => ({ ...f })) : [];
+  if (args.year_from !== undefined && args.year_from !== null) {
+    filters.push({ field: "publication_published_year", operator: "FILTER_OP_GTE", value: args.year_from });
+  }
+  if (args.year_to !== undefined && args.year_to !== null) {
+    filters.push({ field: "publication_published_year", operator: "FILTER_OP_LTE", value: args.year_to });
+  }
+  if (filters.length > 0) out.filters = filters;
+  return out;
+}
+
 export function toMetadataPayload(args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) argumentError("参数必须是 JSON 对象");
   const allowed = [...META_PASSTHROUGH, "filters", "sort"];

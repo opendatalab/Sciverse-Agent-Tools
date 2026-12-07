@@ -129,13 +129,13 @@ def test_search_papers_uses_callSciverse(tmp_path):
 
 
 def test_scripts_count_matches_source(tmp_path):
-    """sciverse/scripts/ 应当含 7 个 .mjs 文件（与 source web_skill_assets/scripts/ 一致）。"""
+    """sciverse/scripts/ 应当含 9 个 .mjs 文件（与 source web_skill_assets/scripts/ 一致）。"""
     out = tmp_path / "web-skill"
     generate(FIXTURE, out)
     scripts = out / ".well-known" / "agent-skills" / "sciverse" / "scripts"
     mjs_files = sorted(p.name for p in scripts.glob("*.mjs"))
     assert mjs_files == sorted([
-        "_common.mjs", "search_papers.mjs", "search_metadata.mjs", "semantic_search.mjs",
+        "_common.mjs", "search.mjs", "search_papers.mjs", "search_metadata.mjs", "semantic_search.mjs",
         "read_content.mjs", "get_resource.mjs", "list_catalog.mjs",
         "list_paper_relations.mjs",
     ])

@@ -1,6 +1,13 @@
 # Workflows
 
-## Natural-Language Research Question
+## General Research Search (Recommended Default)
+
+1. Run `search` with the user's question, keywords, DOI, or exact title (plus optional `year_from` / `year_to`).
+2. Inspect returned `items` (`compact` profile by default): each carries `title`, `authors`, cleaned `snippet`, `has_fulltext`, `doi`/`unique_id`, and `doc_id`.
+3. For follow-up rounds, pass previously seen identifiers in `exclude_ids` to fetch fresh papers without overlap.
+4. For papers with `has_fulltext: true`, call `read_content(doc_id, offset)` to expand full text, or `list_paper_relations(unique_id, ...)` to inspect citations/references.
+
+## Natural-Language Research Question (Raw Chunks)
 
 1. Run `semantic_search` with the user's question.
 2. Select the most relevant chunks by score and title fit.

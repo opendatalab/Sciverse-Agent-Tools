@@ -180,3 +180,38 @@ def test_packaged_metadata_keeps_no_implicit_sort_with_cursor(tmp_path, channel)
     result = run_script('search_metadata', args, scripts)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)['body'] == args
+
+
+def test_unified_search_script_defaults_and_year_translation():
+    result = run_script('search', {
+        'query': '固态电池电解质界面稳定性',
+        'year_from': 2023,
+        'year_to': 2025,
+        'exclude_ids': ['10.1000/seen'],
+    })
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['url'] == 'https://api.sciverse.space/search'
+    assert payload['body'] == {
+        'collection': 'papers',
+        'query': '固态电池电解质界面稳定性',
+        'page_size': 10,
+        'response_profile': 'compact',
+        'exclude_ids': ['10.1000/seen'],
+        'filters': [
+            {'field': 'publication_published_year', 'operator': 'FILTER_OP_GTE', 'value': 2023},
+            {'field': 'publication_published_year', 'operator': 'FILTER_OP_LTE', 'value': 2025},
+        ],
+    }
+
+
+@pytest.mark.parametrize('bad_args', [
+    {'typo': 1},
+    {'collection': 'patents', 'year_from': 2022},
+    {'mode': 'invalid'},
+    {'response_profile': 'full'},
+])
+def test_unified_search_script_rejects_invalid_args(bad_args):
+    result = run_script('search', bad_args)
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == ''

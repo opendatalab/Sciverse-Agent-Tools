@@ -5,17 +5,30 @@
 
 
 export interface paths {
+  "/search": {
+    /**
+     * 统一学术检索（默认首选入口）
+     * @description Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、
+     * 参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、
+     * 自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。
+     * 覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。
+     * 常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；
+     * 仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode="agentic" 或改用 semantic_search。
+     */
+    post: operations["search"];
+  };
   "/meta-search": {
     /**
      * 检索论文、图书、专利、作者与来源的元数据
-     * @description 按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。
+     * @description 常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。
      */
     post: operations["search_metadata"];
   };
   "/agentic-search": {
     /**
      * 自然语言语义检索（RAG 用）
-     * @description 自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。
+     * @description 常规检索优先使用统一入口 search；仅当强要求直接返回论文原始正文切片（chunk）时使用本工具。
+     * 自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。
      * 适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」
      * 不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。
      * 返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。
@@ -83,6 +96,96 @@ export type webhooks = Record<string, never>;
 
 export interface components {
   schemas: {
+    UnifiedSearchRequest: {
+      /** @description 检索词、自然语言科研问题、完整论文标题、DOI、arXiv ID、参考文献条目或布尔表达式（支持 AND/OR/NOT）。纯筛选浏览可留空。 */
+      query?: string;
+      /**
+       * @description 目标实体集合：papers（默认，论文）、books（图书）、patents（专利）、authors（作者）、sources（期刊来源）。
+       * @default papers
+       * @enum {string}
+       */
+      collection?: "papers" | "books" | "patents" | "authors" | "sources";
+      /** @description 起始发表年份（含，仅 collection=papers）。自动转为 publication_published_year >= year_from 且可无损透传语义通道。 */
+      year_from?: number;
+      /** @description 截止发表年份（含，仅 collection=papers）。自动转为 publication_published_year <= year_to 且可无损透传语义通道。 */
+      year_to?: number;
+      /**
+       * @description 每页返回条数（1-50，Agent 默认 10）。
+       * @default 10
+       */
+      page_size?: number;
+      /**
+       * @description 浅分页页码（从 1 开始）。
+       * @default 1
+       */
+      page?: number;
+      /**
+       * @description 路由模式：auto（默认智能双引擎路由）、rrf（双路融合高精）、meta（强制词法元数据）、agentic（强制全文语义，仅 papers）。
+       * @default auto
+       * @enum {string}
+       */
+      mode?: "auto" | "rrf" | "meta" | "agentic";
+      /**
+       * @description 响应视图档位：compact（默认，精简高信噪比，含清洗截断 snippet、去重作者与 has_fulltext 标志，省 Token）、standard（完整原始字段）。
+       * @default compact
+       * @enum {string}
+       */
+      response_profile?: "compact" | "standard";
+      /**
+       * @description compact 模式下单条 snippet 最大字符数（100-4000，默认 600）。
+       * @default 600
+       */
+      max_snippet_chars?: number;
+      /** @description 多轮追问时排除已检索过的文献标识列表（兼容 DOI、unique_id 如 paper:10.xxxx/... 或 doc_id）。 */
+      exclude_ids?: string[];
+      /** @description 可选，限定论文收录来源白名单（仅 papers，如 ["openalex"]），保留双引擎智能路由。 */
+      indexed_in?: string[];
+      /** @description 可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道。 */
+      filters?: {
+          field: string;
+          operator?: string;
+          value: unknown;
+        }[];
+      /** @description 可选排序规则；order 兼容标准名（SORT_ORDER_DESC/ASC）与简写（desc/asc）。 */
+      sort?: {
+          field: string;
+          order?: string;
+        }[];
+      /** @description 可选分面聚合字段列表。 */
+      facets?: {
+          field: string;
+          /** @default 10 */
+          size?: number;
+        }[];
+      /** @description 可选返回字段投影列表（如 ["fwci", "concepts"]）；compact 模式下也会保留此处显式请求的扩展字段。 */
+      fields?: string[];
+      /** @description 可选深翻页游标（使用上页 next_cursor 原样续查，不与 page>1 共用）。 */
+      cursor?: string;
+    };
+    UnifiedSearchResponse: {
+      items?: {
+          [key: string]: unknown;
+        }[];
+      total_count?: number;
+      page?: number;
+      page_size?: number;
+      next_cursor?: string;
+      facets?: {
+        [key: string]: unknown;
+      };
+      route?: {
+        engine?: string;
+        preferred_engine?: string;
+        reason?: string;
+        strategy?: string;
+        fallback?: boolean;
+        fallback_reason?: string | null;
+        normalized_query?: string;
+        indexed_in?: string[];
+        hydrated?: boolean;
+      };
+      elapsed_ms?: number;
+    };
     SearchMetadataRequest: {
       /** @description 返回字段，须为当前collection已授权且可投影字段；省略返回默认字段集与授权交集。 */
       fields?: string[];
@@ -618,8 +721,37 @@ export type external = Record<string, never>;
 export interface operations {
 
   /**
+   * 统一学术检索（默认首选入口）
+   * @description Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、
+   * 参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、
+   * 自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。
+   * 覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。
+   * 常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果以节省上下文）；
+   * 仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带正文片段时传 mode="agentic" 或改用 semantic_search。
+   */
+  search: {
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnifiedSearchRequest"];
+      };
+    };
+    responses: {
+      /** @description 统一检索结果 */
+      200: {
+        content: {
+          "application/json": components["schemas"]["UnifiedSearchResponse"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
+      429: components["responses"]["TooManyRequests"];
+      502: components["responses"]["BadGateway"];
+    };
+  };
+  /**
    * 检索论文、图书、专利、作者与来源的元数据
-   * @description 按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。
+   * @description 常规检索优先使用统一入口 search；本工具适用于复杂多字段 filters、自定义 sort、facets 分面聚合与 cursor 深翻页。按 collection 检索元数据。先用 list_catalog 查看该实体已授权字段，再填写 filters、sort、fields。支持关键词 query、allow_relaxation、游标分页和 facets；默认不加隐式排序。论文、图书与专利正文使用 read_content，语义片段检索使用 semantic_search（仅论文）。返回 results、total_count、next_cursor 与 recall；实体字段不做统一改名，作者和来源的 id 不能用于读取正文。
    */
   search_metadata: {
     requestBody: {
@@ -643,7 +775,8 @@ export interface operations {
   };
   /**
    * 自然语言语义检索（RAG 用）
-   * @description 自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。
+   * @description 常规检索优先使用统一入口 search；仅当强要求直接返回论文原始正文切片（chunk）时使用本工具。
+   * 自然语言语义检索，返回相关文献片段（chunk）用于 RAG 回答。
    * 适用：「Transformer 注意力机制如何工作？」「最新的蛋白质折叠预测方法有哪些？」
    * 不适用：精确字段过滤 → search_metadata；取完整原文 → read_content。
    * 返回：相关 chunk 列表，每条含 chunk_id/doc_id/abstract/chunk/score/title/offset。
