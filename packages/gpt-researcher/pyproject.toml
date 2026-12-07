@@ -1,6 +1,6 @@
 [project]
 name = "gpt-researcher-sciverse"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sciverse scientific literature passage retriever plugin for GPT Researcher"
 readme = "README.md"
 requires-python = ">=3.12"

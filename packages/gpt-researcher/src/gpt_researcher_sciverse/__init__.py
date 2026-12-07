@@ -1,4 +1,4 @@
-"""Sciverse passage search plugin for GPT Researcher."""
+"""Sciverse scientific literature search plugin for GPT Researcher."""
 
 import logging
 import os
@@ -11,20 +11,28 @@ logger = logging.getLogger(__name__)
 
 
 class SciverseSearch:
-    """Retrieve citable scientific literature passages using the Sciverse API.
+    """Retrieve citable scientific literature passages using the Sciverse unified search API.
 
-    ``raw_content`` contains title, abstract and a retrieved passage, not the
-    complete paper. GPT Researcher can consume this context without scraping
+    ``raw_content`` contains title, abstract and a retrieved passage (when available),
+    not the complete paper. GPT Researcher can consume this context without scraping
     publisher/DOI pages. Domain filters are accepted for interface compatibility
     but are not applied to Sciverse's literature corpus.
     """
 
     requires_scraping = False
     DEFAULT_BASE_URL = "https://api.sciverse.space"
+    REQUEST_FIELDS: ClassVar[list[str]] = [
+        "unique_id",
+        "doc_id",
+        "doi",
+        "title",
+        "abstract",
+        "access_oa_url",
+    ]
     MODE_PARAMS: ClassVar[dict[str, dict[str, str | int]]] = {
-        "fast": {"retrieval": "es"},
-        "balanced": {"retrieval": "hybrid"},
-        "quality": {"retrieval": "hybrid", "sub_queries": 3},
+        "fast": {"mode": "agentic", "retrieval": "es"},
+        "balanced": {"mode": "agentic", "retrieval": "hybrid"},
+        "quality": {"mode": "rrf", "retrieval": "hybrid", "sub_queries": 3},
     }
 
     def __init__(self, query: str, query_domains=None, *, mode: str | None = None):
@@ -63,36 +71,40 @@ class SciverseSearch:
         return data if isinstance(data, dict) else {}
 
     def search(self, max_results: int = 7) -> list[dict[str, str]]:
-        """Return prefetched passages; errors produce no results.
+        """Return prefetched passages via unified ``POST /search``; errors produce no results.
 
-        Requests are capped at 100 passages. Nonpositive limits return no results.
-        Metadata lookup failure retains only hits with usable source URLs.
+        Requests are capped at 100 results. Nonpositive limits or blank queries return no
+        results. Requesting ``access_oa_url`` triggers server-side metadata hydration on
+        full-text hits so citation URLs are returned in a single HTTP round-trip.
         """
-        if max_results <= 0:
+        query = self._text(self.query).strip()
+        if max_results <= 0 or not query:
             return []
         limit = min(max_results, 100)
         data = self._request(
-            "agentic-search",
+            "search",
             {
-                "query": self.query,
-                "top_k": limit,
+                "query": query,
+                "page_size": limit,
+                "response_profile": "standard",
+                "fields": list(self.REQUEST_FIELDS),
                 **self.MODE_PARAMS[self.mode],
             },
         )
-        hits = data.get("hits")
-        if not isinstance(hits, list):
+        items = data.get("items")
+        if not isinstance(items, list):
             return []
-        hits = [hit for hit in hits if isinstance(hit, dict)]
-        hrefs = self._resolve_hrefs(hits)
         results = []
-        for hit in hits:
-            chunk = self._text(hit.get("chunk"))
-            abstract = self._text(hit.get("abstract"))
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            chunk = self._text(item.get("chunk"))
+            abstract = self._text(item.get("abstract"))
             body = chunk or abstract
-            href = hrefs.get(self._text(hit.get("doc_id"))) or self._web_url(hit.get("source"))
+            href = self._pick_href(item) or self._web_url(item.get("source"))
             if not body or not href:
                 continue
-            title = self._text(hit.get("title")) or "No Title"
+            title = self._text(item.get("title")) or "No Title"
             parts = [f"Title: {title}"]
             if abstract:
                 parts.append(f"Abstract: {abstract}")
@@ -110,31 +122,6 @@ class SciverseSearch:
             if len(results) >= limit:
                 break
         return results
-
-    def _resolve_hrefs(self, hits: list[dict]) -> dict[str, str]:
-        doc_ids = sorted({self._text(hit.get("doc_id")) for hit in hits} - {""})
-        if not doc_ids:
-            return {}
-        data = self._request(
-            "meta-search",
-            {
-                "filters": [{"field": "doc_id", "operator": "FILTER_OP_IN", "value": doc_ids}],
-                "fields": ["doc_id", "access_oa_url", "doi"],
-                "page_size": min(len(doc_ids), 200),
-            },
-        )
-        records = data.get("results")
-        if not isinstance(records, list):
-            return {}
-        hrefs = {}
-        for record in records:
-            if not isinstance(record, dict):
-                continue
-            doc_id = self._text(record.get("doc_id"))
-            href = self._pick_href(record)
-            if doc_id and href:
-                hrefs[doc_id] = href
-        return hrefs
 
     @classmethod
     def _pick_href(cls, record: dict) -> str:

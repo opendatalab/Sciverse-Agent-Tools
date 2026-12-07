@@ -36,15 +36,17 @@ def test_passage_reaches_upstream_context_without_scraping(monkeypatch):
     monkeypatch.delenv("SCIVERSE_BASE_URL", raising=False)
     response = Mock()
     response.json.return_value = {
-        "hits": [
+        "items": [
             {
+                "unique_id": "paper:sha_p",
                 "title": "P",
                 "chunk": "Short evidence",
-                "source": "https://example.org/p",
+                "access_oa_url": ["https://example.org/p"],
             }
         ]
     }
-    monkeypatch.setattr(requests, "post", Mock(return_value=response))
+    post = Mock(return_value=response)
+    monkeypatch.setattr(requests, "post", post)
     parent = SimpleNamespace(
         retrievers=[get_retriever("sciverse")],
         cfg=SimpleNamespace(max_search_results_per_query=3),
@@ -54,6 +56,8 @@ def test_passage_reaches_upstream_context_without_scraping(monkeypatch):
     )
     conductor = ResearchConductor(parent)
     urls, prefetched = asyncio.run(conductor._search_relevant_source_urls("q"))
+    assert post.call_count == 1
+    assert post.call_args.args[0] == "https://api.sciverse.space/search"
     assert urls == []
     assert prefetched == [
         {
