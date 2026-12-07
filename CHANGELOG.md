@@ -1,3 +1,9 @@
+## [1.3.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.2.0...v1.3.0) (2026-12-07)
+
+### Features
+
+* **gpt-researcher:** switch retriever to unified /search with server-side hydration ([#44](https://github.com/opendatalab/Sciverse-Agent-Tools/issues/44)) ([2a41745](https://github.com/opendatalab/Sciverse-Agent-Tools/commit/2a41745fbb3d01268f9e73807ceabd5eae6c8272))
+
 ## [1.2.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.1.1...v1.2.0) (2026-12-07)
 
 ### Features
