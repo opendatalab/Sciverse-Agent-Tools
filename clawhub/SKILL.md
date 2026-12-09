@@ -1,7 +1,7 @@
 ---
 name: sciverse-academic-retrieval
 slug: academic-retrieval
-version: 1.4.0
+version: 1.5.0
 description: Sciverse academic retrieval: unified smart search across papers, books, authors, sources and patents, structured metadata search, semantic chunk retrieval for RAG, citation/reference pagination, and character-range content reading (offsets in Unicode code points). For agent workflows that need citation-grade scientific literature.
 license: Apache-2.0
 homepage: https://sciverse.space

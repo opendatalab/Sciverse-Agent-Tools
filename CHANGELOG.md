@@ -1,3 +1,9 @@
+## [1.5.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.4.0...v1.5.0) (2026-12-09)
+
+### Features
+
+* **skills:** document publication_published_date passthrough and retrieval guardrails ([#46](https://github.com/opendatalab/Sciverse-Agent-Tools/issues/46)) ([62afb4d](https://github.com/opendatalab/Sciverse-Agent-Tools/commit/62afb4da7bf555339c244629f40aa59b12a0be9a))
+
 ## [1.4.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.3.0...v1.4.0) (2026-12-07)
 
 ### Features
