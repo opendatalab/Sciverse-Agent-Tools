@@ -33,15 +33,21 @@ Recommended default entry point for Sciverse academic search. Automatically rout
 keywords, DOIs, arXiv IDs, exact paper titles, citation strings, boolean expressions,
 and natural-language research questions between structured metadata retrieval and
 semantic chunk retrieval with cross-version deduplication and safe fallback.
-Year, citation_count, publication_venue_type, and metadata_type filters pass through
-losslessly to semantic retrieval. Supports papers (default), books, patents, authors,
-and sources, returning a token-efficient compact profile (10 results) by default;
-semantic hits also carry offset and page_no so you can expand surrounding text via
-read_content(doc_id, offset=max(0, offset - 800)).
+publication_published_year, publication_published_date (YYYY-MM-DD), citation_count,
+publication_venue_type, metadata_type, language (EQ/IN), and exact
+publication_venue_name_unified (EQ/IN) filters pass through losslessly to semantic
+retrieval. Supports papers (default), books, patents, authors, and sources, returning
+a token-efficient compact profile (10 results) by default with multi-hop anchors
+(authors, publication_published_year, publication_published_date when present,
+citation_count, unique_id, doc_id, has_fulltext, offset, page_no) so you can expand
+surrounding text via read_content(doc_id, offset=max(0, offset - 800)).
 Do not put author names in query (query does not search the author field — use filters
-on author with operator "match" and keep query empty or topic-only). For broad
-literature discovery, combine mode="rrf" (optionally sub_queries=3), exclude_ids
-across turns, and list_paper_relations for citation snowballing.
+on author with operator "match" and keep query empty or topic-only), and never filter
+title with FILTER_OP_MATCH (search titles via query). For broad literature discovery,
+combine mode="rrf" (optionally sub_queries=3), exclude_ids across turns, and
+list_paper_relations for citation snowballing (if CITATIONS returns 0 for a preprint
+entry, check the published version or query search_metadata with references_unique_id
+FILTER_OP_CONTAINS).
 Use search_metadata only for complex multi-field filtering or cursor deep pagination,
 or pass mode="agentic" when passage chunks are strictly required.
 
@@ -277,6 +283,12 @@ Check `has_fulltext` on `search` compact hits or `is_content_accessible` on `sea
 hits before calling `read_content(doc_id, ...)`. When a hit provides a passage `offset`, pass
 `offset=max(0, hit.offset - 800)` (e.g. `limit=4096`) to expand surrounding context instead of
 defaulting to `offset=0` (introduction).
+
+**Filtering & citation guardrails:**
+
+- Never put author names in `query` (use `filters` on `author` with `FILTER_OP_MATCH`), and never use `FILTER_OP_MATCH` on `title` (search titles via `search(query=...)`).
+- For exact date cutoffs, `publication_published_date` (`YYYY-MM-DD`, `EQ/GT/GTE/LT/LTE`) passes through losslessly to semantic search alongside `publication_published_year`, `language`, and exact `publication_venue_name_unified`.
+- If `list_paper_relations(relation="CITATIONS")` returns 0 (preprint missing graph edges) or >10,000 citations, check the published venue record or query `search_metadata` with `references_unique_id` + `FILTER_OP_CONTAINS`.
 
 ## Exit codes
 

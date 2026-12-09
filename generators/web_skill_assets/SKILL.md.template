@@ -35,7 +35,9 @@ tool protocol. Keep answers grounded in returned `doc_id`, title, and excerpts.
 - Do not use Sciverse for general web search, news, or non-scientific content.
 - Cite paper-based claims with `doc_id` and title.
 - **Never put author names in `query`** (`query` does not search `author`); leave `query` empty or topic-only and filter `author` with `FILTER_OP_MATCH` (`match`).
+- **Never put `title` in `filters` with `FILTER_OP_MATCH` / `FILTER_OP_MATCH_PHRASE`** (`title` only supports exact/contains operators); search by paper title via `search(query=...)`.
 - **Do not use `FILTER_OP_EQ` on venue abbreviations** (e.g. `ACL`, `NeurIPS`, `NAACL`); use `publication_venue_name_unified` with `FILTER_OP_MATCH_PHRASE` or inspect canonical venue names via `list_catalog`.
+- **Fallback when `list_paper_relations` returns 0 or >10,000 citations**: some preprint/arXiv records lack graph edges; check the published venue version or query `search_metadata` with `{"field":"references_unique_id","operator":"FILTER_OP_CONTAINS","value":"<unique_id>"}`.
 - Prefer exact filters only after checking the catalog when field names are
   uncertain.
 - Run bundled scripts from this skill directory, or use absolute paths to the

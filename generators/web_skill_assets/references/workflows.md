@@ -11,9 +11,9 @@
 
 Use this pattern when the user asks for a comprehensive set of papers matching multiple research criteria (literature survey, method landscape, or multi-constraint discovery):
 
-1. Decompose the request into orthogonal queries and run `search(mode="rrf", page_size=20, sub_queries=3)` (with `year_from`/`year_to` if bounded).
+1. Decompose the request into orthogonal queries and run `search(mode="rrf", page_size=20, sub_queries=3)` (with `year_from`/`year_to` or exact `publication_published_date` filters in `YYYY-MM-DD` when a date cutoff is required).
 2. Run 1–2 follow-up `search` turns with reformulated terms and `exclude_ids=[...seen DOIs/unique_ids...]` to broaden coverage without duplicates.
-3. Pick 2–3 highest-relevance seed papers and run `list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")` and `relation="REFERENCES"` to snowball key follow-up and foundational works missed by lexical/vector recall.
+3. Pick 2–3 highest-relevance seed papers and run `list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")` and `relation="REFERENCES"` to snowball key follow-up and foundational works missed by lexical/vector recall. If `CITATIONS` returns `0` for a preprint entry, check the published venue record or fall back to `search_metadata` with `references_unique_id` (`FILTER_OP_CONTAINS`).
 4. Verify candidate details in full text via `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` before ranking and citing.
 
 ## Natural-Language Research Question (Raw Chunks)
