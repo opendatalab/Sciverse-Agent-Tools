@@ -18,17 +18,19 @@ Key arguments:
 
 - `query`: Keywords, natural-language question, exact paper title, DOI, arXiv ID, citation string, or Boolean expression.
 - `collection`: `papers` (default), `books`, `patents`, `authors`, or `sources`.
-- `year_from` / `year_to`: Inclusive publication year bounds (papers only); translated to `publication_published_year` filters and passed through losslessly to semantic retrieval.
+- `year_from` / `year_to`: Inclusive publication year bounds (papers only); translated to `publication_published_year` filters and passed through losslessly to semantic retrieval. For day-level cutoffs (e.g. `< 2025-06-01`), pass `publication_published_date` (`YYYY-MM-DD`, `EQ/GT/GTE/LT/LTE`) in `filters` — also passed through losslessly to semantic retrieval.
 - `mode`: `auto` (default), `rrf` (dual-engine fusion), `meta`, or `agentic`.
 - `sub_queries`: Optional LLM query-rewriting fan-out (`0`–`5`, papers only; e.g. `3` for complex natural-language research questions). The server automatically extends the semantic timeout budget when enabled.
-- `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, generates `snippet`/`snippet_source`, includes `offset`/`page_no` on semantic hits, and sets explicit `has_fulltext`) or `standard`.
+- `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, preserves multi-hop anchors including `publication_published_year`, `publication_published_date` when present, `citation_count`, `unique_id`, `doc_id`, `offset`/`page_no`, `has_fulltext`, and generates `snippet`/`snippet_source`) or `standard`.
 - `exclude_ids`: List of seen DOIs, `unique_id`s, or `doc_id`s to skip in multi-turn follow-up searches.
-- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`/`match`/`match_phrase`; `sort[].order` accepts `desc`/`asc`).
+- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`/`lt`/`match`/`match_phrase`; `sort[].order` accepts `desc`/`asc`). In `papers`, semantic retrieval natively accepts `publication_published_year`, `publication_published_date`, `citation_count`, `publication_venue_type`, `metadata_type`, `language` (`EQ`/`IN`), and exact `publication_venue_name_unified` (`EQ`/`IN`).
 
-### Author & Venue Filtering Pitfalls
+### Filtering & Citation Pitfalls
 
 - **Author queries**: `query` searches title/abstract/venue/keywords, **not** the `author` field. Putting an author name into `query` causes severe false negatives. Leave `query` empty (or topic-only) and pass `{"field": "author", "operator": "FILTER_OP_MATCH", "value": "Geoffrey Hinton"}` in `filters`.
-- **Venue abbreviations**: `publication_venue_name_unified` stores canonical full names, so exact `FILTER_OP_EQ` on abbreviations like `ACL`, `NAACL`, `NeurIPS`, or `SPLASH` often returns 0 hits. Use `FILTER_OP_MATCH_PHRASE` (e.g. `{"field": "publication_venue_name_unified", "operator": "FILTER_OP_MATCH_PHRASE", "value": "Neural Information Processing Systems"}`) or inspect canonical names with `list_catalog` first.
+- **Title filters**: `title` does **not** support `FILTER_OP_MATCH` or `FILTER_OP_MATCH_PHRASE` (returns HTTP 400). Search paper titles directly via `search(query="<paper title>")`.
+- **Venue abbreviations & journal families**: `publication_venue_name_unified` stores canonical full names, so exact `FILTER_OP_EQ` on abbreviations like `ACL`, `NAACL`, `NeurIPS`, or `SPLASH` often returns 0 hits. Use `FILTER_OP_MATCH_PHRASE` (e.g. `{"field": "publication_venue_name_unified", "operator": "FILTER_OP_MATCH_PHRASE", "value": "Neural Information Processing Systems"}`) or inspect canonical names with `list_catalog` first. For journal families or conference portfolios (e.g. "Nature portfolio", conference + Findings), inspect sister venues rather than stopping at a single title.
+- **Zero-citation preprint fallback**: Some older arXiv preprint entries lack edges in `list_paper_relations`. If `CITATIONS` returns `total_count: 0` for a known landmark paper, check for its published venue version, run `search_metadata` with `references_unique_id` (`FILTER_OP_CONTAINS`), or search papers discussing the method name.
 
 ## list_catalog
 
@@ -106,7 +108,7 @@ above 10000 returns 400. In both cases switch to reverse lookup via `search_meta
 ```bash
 node scripts/search_metadata.mjs '{
   "filters": [
-    {"field": "references_unique_id", "operator": "FILTER_OP_EQ", "value": "paper:10.1109/cvpr.2016.90"}
+    {"field": "references_unique_id", "operator": "FILTER_OP_CONTAINS", "value": "paper:10.1109/cvpr.2016.90"}
   ],
   "sort": [{"field": "citation_count", "order": "SORT_ORDER_DESC"}],
   "page_size": 50
