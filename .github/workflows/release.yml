@@ -1,33 +1,52 @@
 # semantic-release：算 next version → bump 文件 → 派生 → 发包 →
 # commit + tag + GitHub Release。
 #
-# 触发：main 分支 push（merge PR 或直接 push）。
+# 触发：
+#   1. main 分支 push（merge PR 或直接 push）→ 正常走 semantic-release。
+#   2. 手动 workflow_dispatch（留空 republish_version）→ 同上。
+#   3. 手动补发（填 republish_version，如 1.5.0）→ 按 tag v<version> 检出并幂等
+#      重跑 scripts/publish.sh（已发包自动跳过，只补没发出去的）：
+#        gh workflow run release.yml -f republish_version=1.5.0
+#      （与 release 共用同一个 workflow 文件，npm Trusted Publishing 只需在两个包
+#      上各绑一次 release.yml，避免单独 republish.yml 因 48 小时未发包而过期。）
 #
-# Prerequisite — 在 repo Settings → Secrets and variables → Actions 配三个
-# secret：
-#   - PYPI_API_TOKEN     PyPI sciverse 上传 token
-#   - NPM_TOKEN          npm sciverse + sciverse-mcp-server 上传 token
-#   - CLAWHUB_TOKEN      ClawHub publish token
-# GITHUB_TOKEN 默认存在，用于 push commit + 打 tag + 创建 Release。
+# Prerequisite：
+#   1. 在 repo Settings → Secrets and variables → Actions 配两个 secret：
+#        - PYPI_API_TOKEN     PyPI sciverse 上传 token
+#        - CLAWHUB_TOKEN      ClawHub publish token
+#   2. npm 发布使用 OIDC Trusted Publishing（无长期 NPM_TOKEN、不会过期）：
+#      在 npmjs.com 分别为 `sciverse` 与 `sciverse-mcp-server` 配置 Trusted Publisher，
+#      绑定 GitHub Actions → opendatalab / Sciverse-Agent-Tools / release.yml。
+#   3. GITHUB_TOKEN 默认存在，用于 push commit + 打 tag + 创建 Release。
 name: Release
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      republish_version:
+        description: "可选：补发已打 tag 的版本号（如 1.5.0）；留空则走正常 semantic-release"
+        required: false
+        default: ""
+        type: string
 
-# semantic-release 需要 push commit + push tag + 写 Release
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   release:
     name: semantic-release
     runs-on: ubuntu-latest
-    # 跳过 semantic-release 自己 push 的 commit（commit message 含 [skip ci]）
-    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    # 跳过 semantic-release 自己 push 的 commit（commit message 含 [skip ci]）；
+    # 手动传入 republish_version 时走下方 republish job
+    if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip ci]')) || (github.event_name == 'workflow_dispatch' && inputs.republish_version == '') }}
+    # semantic-release 需要 push commit + push tag + 写 Release；
+    # id-token: write 用于 npm OIDC Trusted Publishing（自动附带 provenance）
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,9 +57,19 @@ jobs:
       - name: Python 3.13
         run: uv python install 3.13
 
+      # Node 24 自带 npm 11.x（Trusted Publishing 要求 Node >= 22.14.0 & npm >= 11.5.1）；
+      # 不传 registry-url，避免 setup-node 写 NODE_AUTH_TOKEN 到 .npmrc 干扰 OIDC 握手
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1 (for OIDC Trusted Publishing)
+        run: |
+          echo "Node: $(node -v), npm: $(npm -v)"
+          if ! node -e 'const [a,b,c]=process.argv[1].split("-")[0].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm -v)"; then
+            npm install -g npm@latest
+            echo "Upgraded npm to $(npm -v)"
+          fi
 
       - name: Install root deps (generators + build.sh)
         run: uv sync
@@ -71,7 +100,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
         run: |
           # 用 npx 拉 semantic-release + 所需插件（避免 repo 加 package.json
@@ -109,3 +137,88 @@ jobs:
           fi
           gh release upload "$TAG" dist/web-skill.tgz --clobber
           echo "uploaded web-skill.tgz to release $TAG"
+
+  republish:
+    name: publish.sh (idempotent backfill)
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.republish_version != '' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Normalize version
+        id: ver
+        env:
+          RAW_VERSION: ${{ inputs.republish_version }}
+        run: |
+          V="${RAW_VERSION#v}"
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "Invalid republish_version: ${RAW_VERSION}" >&2
+            exit 1
+          fi
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          # 按 release tag 检出，保证发出去的就是 semantic-release bump 后的那份
+          ref: v${{ steps.ver.outputs.version }}
+
+      - name: Stage current publish.sh (OIDC-compatible for older tags)
+        run: |
+          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git show "${GITHUB_SHA}:scripts/publish.sh" > "$RUNNER_TEMP/publish.sh"
+
+      - uses: astral-sh/setup-uv@v3
+      - name: Python 3.13
+        run: uv python install 3.13
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1 (for OIDC Trusted Publishing)
+        run: |
+          echo "Node: $(node -v), npm: $(npm -v)"
+          if ! node -e 'const [a,b,c]=process.argv[1].split("-")[0].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm -v)"; then
+            npm install -g npm@latest
+            echo "Upgraded npm to $(npm -v)"
+          fi
+
+      - name: Install root deps (generators + build.sh)
+        run: uv sync
+
+      - name: Install typescript deps
+        working-directory: packages/typescript
+        # rollup native binary 不全（npm cli#4828）：rm lockfile + npm install，同 release job
+        run: |
+          rm -f package-lock.json
+          npm install --no-audit --no-fund
+
+      - name: Install python SDK deps (for publish)
+        working-directory: packages/python
+        run: |
+          uv venv --python 3.13
+          uv sync
+          uv pip install twine
+
+      - name: Install mcp deps (for publish)
+        working-directory: packages/mcp
+        run: |
+          rm -f package-lock.json
+          npm install --no-audit --no-fund
+
+      - name: Assert checkout version matches input
+        env:
+          EXPECTED_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          V=$(uv run python -c "import yaml; print(yaml.safe_load(open('openapi.yaml'))['info']['version'])")
+          if [ "$V" != "$EXPECTED_VERSION" ]; then
+            echo "openapi.yaml info.version=$V != input $EXPECTED_VERSION" >&2
+            exit 1
+          fi
+
+      - name: Run publish.sh
+        env:
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+        run: bash "$RUNNER_TEMP/publish.sh" "${{ steps.ver.outputs.version }}"

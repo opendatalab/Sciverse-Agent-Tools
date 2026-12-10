@@ -9,14 +9,18 @@
 #
 # 顺序：
 #   1. PyPI 包 sciverse                         (twine)
-#   2. npm 包 sciverse                          (npm publish)
-#   3. npm 包 sciverse-mcp-server               (npm publish)
+#   2. npm 包 sciverse                          (npm publish, OIDC Trusted Publishing)
+#   3. npm 包 sciverse-mcp-server               (npm publish, OIDC Trusted Publishing)
 #   4. ClawHub skill sciverse-academic-retrieval (clawhub skill publish)
 #
-# 所需 GitHub Actions secrets（在 repo Settings 配）：
-#   PYPI_API_TOKEN    — PyPI 上传 token
-#   NPM_TOKEN         — npm 上传 token（两个包共用）
-#   CLAWHUB_TOKEN     — ClawHub publish token
+# 所需 GitHub Actions 配置：
+#   Secrets（在 repo Settings 配）：
+#     PYPI_API_TOKEN    — PyPI 上传 token
+#     CLAWHUB_TOKEN     — ClawHub publish token
+#   npm Trusted Publishing（在 npmjs.com 两个包的 Settings → Trusted Publisher 配，
+#   绑定本 repo + release.yml，无需长期 NPM_TOKEN、不会过期；workflow 需声明
+#   `permissions: { id-token: write }` 且 npm >= 11.5.1）。
+#   本地应急手动发包时，若显式设置环境变量 NPM_TOKEN，则自动回退到 token 模式。
 #
 # 失败行为：set -e 任一步失败立即退出，semantic-release 整体 fail，
 # 留下 next release notes 草稿但不创建 GitHub Release / 不打 tag。
@@ -36,17 +40,63 @@ npm_version_exists() {
     | grep -q "^${ver}$"
 }
 
-# 工具：写完 .npmrc 后立即用 whoami 验证 NPM_TOKEN 当前身份。失败比
-# `npm publish` 报的"404 Not Found"清楚得多（npm 对无权限的 PUT 会
-# 伪装成 404 避免泄露包存在性，肉眼无法区分 token 失效 vs 名字被占）。
-npm_assert_auth() {
-  local who
-  who=$(npm whoami --registry=https://registry.npmjs.org 2>&1) || {
-    echo "  ✗ NPM auth check failed: ${who}" >&2
-    echo "    NPM_TOKEN 可能过期/被吊销/类型不对（2FA 账号需 Automation 或 Granular Access token）。" >&2
+# 工具：校验 GitHub Actions OIDC 环境及 npm CLI 版本（Trusted Publishing 需要 >= 11.5.1）
+npm_assert_oidc_ready() {
+  if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+    echo "  ✗ 未检测到 GitHub Actions OIDC 环境（ACTIONS_ID_TOKEN_REQUEST_URL / TOKEN 缺失）。" >&2
+    echo "    请确认 workflow 已声明 'permissions: { id-token: write }'，或在本地应急发包时显式传入 NPM_TOKEN。" >&2
     exit 1
-  }
-  echo "  ✓ NPM authed as: ${who}"
+  fi
+  local npm_ver
+  npm_ver=$(npm --version)
+  if ! node -e '
+    const [maj, min, pat] = process.argv[1].split("-")[0].split(".").map(Number);
+    const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+    process.exit(ok ? 0 : 1);
+  ' "${npm_ver}"; then
+    echo "  ✗ npm Trusted Publishing (OIDC) 需要 npm >= 11.5.1，当前为 ${npm_ver}。" >&2
+    echo "    请在 workflow 中使用 Node 24+ 或先执行 'npm install -g npm@latest'。" >&2
+    exit 1
+  fi
+  echo "  ✓ Using npm Trusted Publishing (OIDC), npm v${npm_ver}"
+}
+
+# 工具：发布单个 npm 包。
+# 默认走 OIDC Trusted Publishing（无长期 token、不会过期，npm 11 自动附带 provenance；
+# 注意 OIDC 不支持 `npm whoami`，短期凭据仅在 `npm publish` 时按包动态签发）。
+# 若显式传入 NPM_TOKEN（本地应急发包），则回退到 token 模式并先做 whoami 预检。
+npm_publish_pkg() {
+  local pkg="$1" ver="$2"
+  if npm_version_exists "${pkg}" "${ver}"; then
+    echo "  ${pkg}@${ver} already on npm, skipping"
+    return 0
+  fi
+
+  if [ -n "${NPM_TOKEN:-}" ]; then
+    echo "  Using explicit NPM_TOKEN (local/fallback mode)"
+    echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
+    local who
+    who=$(npm whoami --registry=https://registry.npmjs.org 2>&1) || {
+      rm -f .npmrc
+      echo "  ✗ NPM auth check failed: ${who}" >&2
+      echo "    NPM_TOKEN 可能过期/被吊销/类型不对（2FA 账号需 Granular Access token）。" >&2
+      exit 1
+    }
+    echo "  ✓ NPM authed as: ${who}"
+    if ! npm publish --access public --registry=https://registry.npmjs.org; then
+      rm -f .npmrc
+      exit 1
+    fi
+    rm -f .npmrc
+  else
+    npm_assert_oidc_ready
+    # 避免残留 .npmrc 或 NODE_AUTH_TOKEN 等环境变量覆盖/干扰 npm 11 OIDC 自动握手
+    rm -f .npmrc
+    (
+      unset NODE_AUTH_TOKEN NPM_TOKEN npm_config__authToken NPM_CONFIG__AUTHTOKEN
+      npm publish --access public --registry=https://registry.npmjs.org
+    )
+  fi
 }
 
 # ---- 1. PyPI ----
@@ -64,28 +114,14 @@ cd ../..
 echo "[2/4] npm: sciverse"
 cd packages/typescript
 npm run build
-if npm_version_exists "sciverse" "${VERSION}"; then
-  echo "  sciverse@${VERSION} already on npm, skipping"
-else
-  echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
-  npm_assert_auth
-  npm publish --access public --registry=https://registry.npmjs.org
-  rm .npmrc
-fi
+npm_publish_pkg "sciverse" "${VERSION}"
 cd ../..
 
 # ---- 3. npm sciverse-mcp-server ----
 echo "[3/4] npm: sciverse-mcp-server"
 cd packages/mcp
 npm run build
-if npm_version_exists "sciverse-mcp-server" "${VERSION}"; then
-  echo "  sciverse-mcp-server@${VERSION} already on npm, skipping"
-else
-  echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
-  npm_assert_auth
-  npm publish --access public --registry=https://registry.npmjs.org
-  rm .npmrc
-fi
+npm_publish_pkg "sciverse-mcp-server" "${VERSION}"
 cd ../..
 
 # ---- 4. ClawHub skill ----
