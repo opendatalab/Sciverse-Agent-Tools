@@ -103,14 +103,15 @@ jobs:
           CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
         run: |
           # 用 npx 拉 semantic-release + 所需插件（避免 repo 加 package.json
-          # 单独管理 dev deps）
+          # 单独管理 dev deps）。conventional-changelog-conventionalcommits 锁 @8
+          # 以匹配 semantic-release@24 内置的 conventional-changelog-writer@8。
           npx --yes \
             -p semantic-release@24 \
             -p @semantic-release/changelog \
             -p @semantic-release/git \
             -p @semantic-release/github \
             -p @semantic-release/exec \
-            -p conventional-changelog-conventionalcommits \
+            -p conventional-changelog-conventionalcommits@8 \
             semantic-release
 
       - name: Upload web-skill.tgz to GitHub Release
