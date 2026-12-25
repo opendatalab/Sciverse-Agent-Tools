@@ -32,11 +32,16 @@ to override the default API base URL.
 Recommended default entry point for Sciverse academic search. Automatically routes
 keywords, DOIs, arXiv IDs, exact paper titles, citation strings, boolean expressions,
 and natural-language research questions between structured metadata retrieval and
-semantic chunk retrieval with cross-version deduplication and safe fallback.
-publication_published_year, publication_published_date (YYYY-MM-DD), citation_count,
-publication_venue_type, metadata_type, language (EQ/IN), and exact
-publication_venue_name_unified (EQ/IN) filters pass through losslessly to semantic
-retrieval. Supports papers (default), books, patents, authors, and sources, returning
+semantic chunk retrieval with cross-version deduplication and safe timeout/zero-hit/
+low-confidence fallback (unrecovered low-confidence semantic responses emit
+route.low_confidence=true).
+For collection="papers", valid filters on publication_published_year,
+publication_published_date (YYYY-MM-DD), citation_count, publication_venue_type,
+metadata_type, type (EQ/CONTAINS/IN), indexed_in (EQ/CONTAINS/IN), doi (EQ/IN),
+language (EQ/IN), exact publication_venue_name_unified (EQ/IN),
+primary_topic.field.display_name (26 disciplines, EQ/IN), and access_is_oa (EQ/IN)
+pass through losslessly to semantic retrieval with authoritative hydration verification.
+Supports papers (default), books, patents, authors, and sources, returning
 a token-efficient compact profile (10 results) by default with multi-hop anchors
 (authors, publication_published_year, publication_published_date when present,
 citation_count, unique_id, doc_id, has_fulltext, offset, page_no) so you can expand
@@ -220,13 +225,14 @@ search_metadata(
 semantic_search(
     query="...",
     filters={"author": ["Hinton"],
-             "publication_published_year": {"gte": 2020}}
+             "publication_published_year": {"gte": 2020},
+             "primary_topic_field": "Computer Science",
+             "access_is_oa": "true"}
 )   # applied at recall time, server-side; AND across fields
 ```
 
-Soft semantics: chunks missing that metadata are NOT excluded.
-For a hard guarantee, or meta-only constraints (fwci, citation graph,
-complex hit-sets), scope by doc_id — a HARD recall-time filter:
+Production defaults to strict hard filtering (chunks missing that metadata are excluded; pass `include_missing: true` inside `filters` to relax).
+For meta-only constraints (fwci, citation graph, complex hit-sets), scope by `doc_id` — a HARD recall-time scope unaffected by `include_missing`:
 
 ```
 search_metadata(..., fields=["doc_id","title"]) → collect doc_id
@@ -237,9 +243,10 @@ semantic_search(query=..., filters={"doc_id": [...]})
 
 **Bias fuzzy search ranking (soft boosts — stackable):**
 
-Three multiplicative boosts (`freshness_boost` / `impact_boost` /
-`language_affinity`, each NONE/MILD/STRONG) reorder fuzzy-search
-results while keeping relevance. Only effective when `query` is
+Four multiplicative boosts (`freshness_boost` / `impact_boost` /
+`language_affinity` / `type_boost`, each NONE/MILD/STRONG) reorder fuzzy-search
+results while keeping relevance. `type_boost` defaults to `MILD` on papers
+(pass `NONE` for pure BM25 or `cursor` deep pagination). Only effective when `query` is
 non-empty; ignored when any sort is set; shallow paging while active.
 No implicit year sort is added. Explicit sort disables soft boosts.
 
@@ -287,7 +294,8 @@ defaulting to `offset=0` (introduction).
 **Filtering & citation guardrails:**
 
 - Never put author names in `query` (use `filters` on `author` with `FILTER_OP_MATCH`), and never use `FILTER_OP_MATCH` on `title` (search titles via `search(query=...)`).
-- For exact date cutoffs, `publication_published_date` (`YYYY-MM-DD`, `EQ/GT/GTE/LT/LTE`) passes through losslessly to semantic search alongside `publication_published_year`, `language`, and exact `publication_venue_name_unified`.
+- For semantic search with filters, `search` passes through `publication_published_year`, `publication_published_date` (`YYYY-MM-DD`, `EQ/GT/GTE/LT/LTE`), `citation_count`, `publication_venue_type`, `metadata_type`, `type`, `indexed_in`, `doi`, `language`, exact `publication_venue_name_unified`, `primary_topic.field.display_name`, and `access_is_oa` with authoritative hydration verification.
+- If `search` returns `route.low_confidence: true` (or `semantic_search` returns `low_confidence: true`), reformulate the query or relax overly restrictive filters.
 - If `list_paper_relations(relation="CITATIONS")` returns 0 (preprint missing graph edges) or >10,000 citations, check the published venue record or query `search_metadata` with `references_unique_id` + `FILTER_OP_CONTAINS`.
 
 ## Exit codes

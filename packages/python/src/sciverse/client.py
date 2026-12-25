@@ -15,7 +15,7 @@ _SOURCE = f"{_PLATFORM}-{_CHANNEL}"
 
 _PASSTHROUGH = (
     "query", "page", "page_size", "fields", "collection",
-    "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
+    "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity", "type_boost",
 )
 _COLLECTIONS = ("papers", "books", "authors", "sources", "patents")
 _UNIFIED_MODES = frozenset({"auto", "rrf", "meta", "agentic"})
@@ -28,8 +28,8 @@ _UNIFIED_SEARCH_FIELDS = frozenset({
 _METADATA_FIELDS = frozenset((*_PASSTHROUGH, "filters", "sort", "cursor", "facets"))
 _RELATION_SORTS = frozenset({"CITATION_COUNT_DESC", "CITATION_COUNT_ASC"})
 _PAPER_FILTERS = ("title_contains", "abstract_contains", "authors", "year_from", "year_to", "journals", "subjects")
-# 三个软加权档位共用同一枚举值域（NONE/MILD/STRONG）。
-_BOOST_FIELDS = ("freshness_boost", "impact_boost", "language_affinity")
+# 四个软加权档位共用同一枚举值域（NONE/MILD/STRONG）。
+_BOOST_FIELDS = ("freshness_boost", "impact_boost", "language_affinity", "type_boost")
 _BOOST_VALUES = frozenset({"NONE", "MILD", "STRONG"})
 _SORT_BY_YEAR_VALUES = frozenset({"auto", "desc", "asc", "none"})
 
@@ -410,6 +410,14 @@ class AgentToolsClient:
         """
         body = {"query": query, **{k: v for k, v in kwargs.items() if v is not None}}
         mode = body.pop("mode", None)
+        if "expand_neighbors" in body and type(body["expand_neighbors"]) is not bool:
+            raise ValueError(f"expand_neighbors must be a boolean, got {body['expand_neighbors']!r}")
+        if "max_chunks_per_paper" in body and (
+            type(body["max_chunks_per_paper"]) is not int or body["max_chunks_per_paper"] < 0
+        ):
+            raise ValueError(
+                f"max_chunks_per_paper must be a non-negative integer, got {body['max_chunks_per_paper']!r}"
+            )
         if mode is not None:
             if mode not in _SEMANTIC_MODE_MAP:
                 raise ValueError(

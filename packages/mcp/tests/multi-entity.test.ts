@@ -116,7 +116,7 @@ describe("多实体 MCP", () => {
       const {tools} = await client.listTools();
       expect(tools.map(t => t.name)).toContain("search_metadata");
       expect(Object.keys(tools.find(t => t.name === "search_metadata")!.inputSchema.properties!).sort()).toEqual([
-        "query", "collection", "filters", "sort", "fields", "page", "page_size", "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
+        "query", "collection", "filters", "sort", "fields", "page", "page_size", "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity", "type_boost",
       ].sort());
       expect(tools.some(t => t.name === "search_papers")).toBe(legacy);
       if (legacy) expect(tools.find(t => t.name === "search_papers")?.inputSchema).toEqual(generated.LEGACY_TOOLS.find(t => t.name === "search_papers")?.inputSchema);

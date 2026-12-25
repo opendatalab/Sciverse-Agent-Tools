@@ -22,9 +22,12 @@ const SOURCE = `${PLATFORM}-${CHANNEL}`;
 const PASSTHROUGH = [
   "query", "page", "page_size", "fields", "collection",
   "allow_relaxation",
-  // 软加权档位（NONE/MILD/STRONG，可叠加）：新鲜度 / 影响力 / 语言亲和
-  "freshness_boost", "impact_boost", "language_affinity",
+  // 软加权档位（NONE/MILD/STRONG，可叠加）：新鲜度 / 影响力 / 语言亲和 / 文献类型
+  "freshness_boost", "impact_boost", "language_affinity", "type_boost",
 ] as const;
+
+const BOOST_FIELDS = ["freshness_boost", "impact_boost", "language_affinity", "type_boost"] as const;
+const BOOST_VALUES = ["NONE", "MILD", "STRONG"] as const;
 
 interface FilterEntry {
   field: string;
@@ -42,7 +45,7 @@ const UNIFIED_SEARCH_KEYS = [
 ] as const;
 const CANONICAL_SEARCH_KEYS = [
   "query", "collection", "filters", "sort", "fields", "page", "page_size",
-  "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
+  "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity", "type_boost",
 ] as const;
 const PAPER_CONVENIENCE_KEYS = [
   "title_contains", "abstract_contains", "authors", "year_from", "year_to",
@@ -183,6 +186,12 @@ function toMetadataPayload(args: Record<string, unknown>): Record<string, unknow
   if (args.allow_relaxation !== undefined && typeof args.allow_relaxation !== "boolean") {
     throw new Error("allow_relaxation must be a boolean");
   }
+  for (const bf of BOOST_FIELDS) {
+    const bv = args[bf];
+    if (bv !== undefined && (typeof bv !== "string" || !(BOOST_VALUES as readonly string[]).includes(bv))) {
+      throw new Error(`${bf} must be one of ${BOOST_VALUES.join(" / ")}`);
+    }
+  }
   for (const [key, allowed] of [
     ["filters", ["field", "operator", "value"]],
     ["sort", ["field", "order"]],
@@ -229,6 +238,9 @@ function toBackendPayload(args: Record<string, unknown>): Record<string, unknown
     if (args[k] !== undefined && args[k] !== null) {
       if (k === "allow_relaxation" && typeof args[k] !== "boolean") {
         throw new Error("allow_relaxation must be a boolean");
+      }
+      if ((BOOST_FIELDS as readonly string[]).includes(k) && (typeof args[k] !== "string" || !(BOOST_VALUES as readonly string[]).includes(args[k] as string))) {
+        throw new Error(`${k} must be one of ${BOOST_VALUES.join(" / ")}`);
       }
       out[k] = args[k];
     }
@@ -300,6 +312,17 @@ const SEMANTIC_MODE_MAP: Record<string, Record<string, unknown>> = {
 function toSemanticSearchPayload(body: Record<string, unknown>): Record<string, unknown> {
   const { mode, ...rest } = body;
   const out = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  if (out.expand_neighbors !== undefined && typeof out.expand_neighbors !== "boolean") {
+    throw new Error("expand_neighbors must be a boolean");
+  }
+  if (
+    out.max_chunks_per_paper !== undefined &&
+    (typeof out.max_chunks_per_paper !== "number" ||
+      !Number.isInteger(out.max_chunks_per_paper) ||
+      out.max_chunks_per_paper < 0)
+  ) {
+    throw new Error("max_chunks_per_paper must be a non-negative integer");
+  }
   if (mode === undefined || mode === null) return out;
   const mapped = SEMANTIC_MODE_MAP[mode as string];
   if (!mapped) {

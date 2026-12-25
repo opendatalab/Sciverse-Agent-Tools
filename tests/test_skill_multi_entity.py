@@ -231,3 +231,35 @@ def test_generated_skills_include_offset_and_filter_guidance():
         assert 'max(0, hit.offset - 800)' in text, rel
         assert 'does not search' in text, rel
         assert 'match_phrase' in text, rel
+        assert 'primary_topic.field.display_name' in text, rel
+        assert 'access_is_oa' in text, rel
+        assert 'low_confidence' in text, rel
+        assert 'type_boost' in text, rel
+        assert 'Soft semantics:' not in text, rel
+        assert 'soft semantics:' not in text, rel
+
+
+def test_metadata_type_boost_and_semantic_new_params():
+    res_meta = run_script('search_metadata', {'query': 'transformer', 'type_boost': 'NONE', 'cursor': 'c1'})
+    assert res_meta.returncode == 0, res_meta.stderr
+    assert json.loads(res_meta.stdout)['body'] == {
+        'collection': 'papers',
+        'query': 'transformer',
+        'type_boost': 'NONE',
+        'cursor': 'c1',
+    }
+    assert run_script('search_metadata', {'query': 'x', 'type_boost': 'BAD'}).returncode == 2
+
+    res_sem = run_script('semantic_search', {
+        'query': 'gnn',
+        'expand_neighbors': True,
+        'max_chunks_per_paper': 2,
+    })
+    assert res_sem.returncode == 0, res_sem.stderr
+    assert json.loads(res_sem.stdout)['body'] == {
+        'query': 'gnn',
+        'expand_neighbors': True,
+        'max_chunks_per_paper': 2,
+    }
+    assert run_script('semantic_search', {'query': 'x', 'expand_neighbors': 'yes'}).returncode == 2
+    assert run_script('semantic_search', {'query': 'x', 'max_chunks_per_paper': -1}).returncode == 2

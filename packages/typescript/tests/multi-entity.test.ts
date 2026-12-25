@@ -124,5 +124,29 @@ describe("多实体 SDK", () => {
       page_size: 10,
       response_profile: "compact",
     });
+
+    await client.searchMetadata({ query: "transformer", type_boost: "NONE", cursor: "c1" });
+    expect(bodies.at(-1)).toEqual({
+      collection: "papers",
+      query: "transformer",
+      type_boost: "NONE",
+      cursor: "c1",
+    });
+    await expect(client.searchMetadata({ query: "x", type_boost: "BAD" })).rejects.toThrow("type_boost");
+
+    await client.semanticSearch({
+      query: "gnn",
+      expand_neighbors: true,
+      max_chunks_per_paper: 2,
+      filters: { primary_topic_field: "Computer Science", access_is_oa: "true" },
+    });
+    expect(bodies.at(-1)).toEqual({
+      query: "gnn",
+      expand_neighbors: true,
+      max_chunks_per_paper: 2,
+      filters: { primary_topic_field: "Computer Science", access_is_oa: "true" },
+    });
+    await expect(client.semanticSearch({ query: "x", expand_neighbors: "yes" })).rejects.toThrow("expand_neighbors");
+    await expect(client.semanticSearch({ query: "x", max_chunks_per_paper: -1 })).rejects.toThrow("max_chunks_per_paper");
   });
 });

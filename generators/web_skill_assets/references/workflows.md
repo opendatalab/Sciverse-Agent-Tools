@@ -46,17 +46,17 @@ specific author, journal, year range, or topic.
 Preferred path — one call, server-side scoping:
 
 1. Run `semantic_search` with `filters` (author, publication year/date, venue,
-   topics, citation counts, language, ...). Constraints are applied at recall
-   time inside both retrieval engines, not by post-filtering results.
+   `primary_topic_field`, `access_is_oa`, `type`, `indexed_in`, `doi`, topics,
+   citation counts, language, ...). Constraints are applied at recall time inside
+   both retrieval engines, not by post-filtering results.
 2. Use `read_content` for final evidence.
 
-Note the soft semantics: chunks missing that metadata are NOT excluded (e.g. a
-chunk without year information still passes a year filter). Treat `filters` as
-a broad constraint, not a hard guarantee — say so when precision matters.
+Production defaults to strict hard filtering (chunks missing that metadata are
+excluded; pass `"include_missing": true` inside `filters` only when you want
+soft fallback).
 
-Hard scope — when the constraint must be a hard guarantee, or needs meta-only
-fields that `semantic_search.filters` does not support (fwci, citation-graph
-queries, complex `search_metadata` hit-sets):
+Hard `doc_id` scope — when you need meta-only fields that `semantic_search.filters`
+does not support (`fwci`, citation-graph queries, complex `search_metadata` hit-sets):
 
 1. Run `search_metadata` to establish the candidate corpus. Project
    `fields: ["doc_id", "title"]`; only papers with full text carry a `doc_id`,

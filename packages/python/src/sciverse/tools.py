@@ -9,7 +9,7 @@ OPENAI_TOOLS = json.loads(r"""
     "type": "function",
     "function": {
       "name": "search",
-      "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、citation_count、\npublication_venue_type、metadata_type、language（EQ/IN）及精确 publication_venue_name_unified（EQ/IN）\n过滤无损透传至语义检索。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、\npublication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，\n语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。\n按作者查论文时勿将作者姓名放进 query（query 不检索 author 字段），请留空 query 或只写主题词并配 author match 过滤；\n勿对 title 使用 FILTER_OP_MATCH（搜标题直接传 query）；\n开放式高召回调研建议使用 mode=\"rrf\"（可配 sub_queries=3）+ exclude_ids 多轮检索并结合 list_paper_relations 扩引文\n（若某预印本条目的 CITATIONS 返回 0，改查正式发表版或用 search_metadata 过滤 references_unique_id + FILTER_OP_CONTAINS）。\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带原始正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
+      "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持超时/零命中/低置信度安全回退（未补位低置信结果会标记 route.low_confidence=true）。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n论文场景下支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、\ncitation_count、publication_venue_type、metadata_type、type（EQ/CONTAINS/IN）、\nindexed_in（EQ/CONTAINS/IN）、doi（EQ/IN）、language（EQ/IN）、\npublication_venue_name_unified（EQ/IN）、primary_topic.field.display_name（26 个一级学科，EQ/IN）\n与 access_is_oa（EQ/IN）过滤无损透传至语义检索，并自动做权威元数据回表硬约束核验。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、\npublication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，\n语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。\n按作者查论文时勿将作者姓名放进 query（query 不检索 author 字段），请留空 query 或只写主题词并配 author match 过滤；\n勿对 title 使用 FILTER_OP_MATCH（搜标题直接传 query）；\n开放式高召回调研建议使用 mode=\"rrf\"（可配 sub_queries=3）+ exclude_ids 多轮检索并结合 list_paper_relations 扩引文\n（若某预印本条目的 CITATIONS 返回 0，改查正式发表版或用 search_metadata 过滤 references_unique_id + FILTER_OP_CONTAINS）。\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带原始正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -116,8 +116,8 @@ OPENAI_TOOLS = json.loads(r"""
           "filters": {
             "type": "array",
             "maxItems": 128,
-            "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
-            "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase). Filter authors via field=\"author\" + operator=\"match\" (keep author names out of query), and venue abbreviations via field=\"publication_venue_name_unified\" + operator=\"match_phrase\" rather than \"eq\".",
+            "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。论文场景下年份/日期/引用/venue_type/metadata_type/type/indexed_in/doi/language/精确期刊/一级学科(primary_topic.field.display_name)/access_is_oa 合法条件均可无损透传语义通道并经权威回表复核；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
+            "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase). For papers, valid filters on year, date, citations, venue_type, metadata_type, type, indexed_in, doi, language, exact venue, top-level discipline (primary_topic.field.display_name), and access_is_oa pass through to semantic search with authoritative hydration verification. Filter authors via field=\"author\" + operator=\"match\" (keep author names out of query), and venue abbreviations via field=\"publication_venue_name_unified\" + operator=\"match_phrase\" rather than \"eq\".",
             "items": {
               "type": "object",
               "required": [
@@ -281,7 +281,18 @@ OPENAI_TOOLS = json.loads(r"""
               "STRONG"
             ],
             "default": "NONE",
-            "description": "模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters_advanced 的 language 字段（如 {\"field\":\"language\",\"value\":\"en\"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n"
+            "description": "模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost / type_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters 的 language 字段（如 {\"field\":\"language\",\"value\":\"en\"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n"
+          },
+          "type_boost": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "MILD",
+              "STRONG"
+            ],
+            "default": "MILD",
+            "description": "模糊搜索文献类型分级加权（仅 collection=papers、query 非空、未传 sort、未传 cursor 且 filters 未显式限定 type 时生效）。默认 MILD：压制撤稿/勘误/非正文噪音并轻度偏好核心学术论文；需要纯 BM25 或 cursor 深翻页时请显式传 NONE。可与 freshness_boost / impact_boost / language_affinity 叠加。",
+            "x-en-description": "Publication-type soft ranking boost for papers when query is non-empty and no sort/cursor/type filter is set. Defaults to MILD (demotes retractions/paratext/errata while slightly preferring peer-reviewed articles). Pass NONE for pure BM25 or cursor deep pagination."
           },
           "filters": {
             "type": "array",
@@ -399,7 +410,19 @@ OPENAI_TOOLS = json.loads(r"""
             "default": 10,
             "minimum": 1,
             "maximum": 100,
-            "description": "返回命中条数上限，合法 1-100（服务端校验，超出报 400）。\n实际条数还受 mode 影响：balanced 单路混合召回在服务端固定截到约 50 条，\ntop_k 超过 50 时多出的部分不会返回；fast 与 quality 可取到 top_k。\n另外同一篇论文最多返回约 3 个 chunk，因此高 top_k 需要命中足够多的不同论文。\n"
+            "description": "返回命中条数上限，合法 1-100（服务端校验，超出报 400）。\n线上默认启用两阶段篇级去重（FINAL_PAPER_CAP=1）：最终每篇论文占 1 个主坑位，\n同论文次优正文切片折叠进 extra_chunks（窄 doc_id 硬 scope 自动豁免）；\n如需单篇论文返回多条独立切片，可显式传 max_chunks_per_paper。\n",
+            "x-en-description": "Maximum number of hits to return (1-100). Production enables two-stage paper-level\ndeduplication by default (FINAL_PAPER_CAP=1): one primary hit per paper with\nsecondary passages folded into extra_chunks (relaxed automatically for narrow\ndoc_id scopes, or override via max_chunks_per_paper).\n"
+          },
+          "expand_neighbors": {
+            "type": "boolean",
+            "description": "可选：是否对最终 Top-K 命中拼接相邻切片（chunk_no±1）以补全上下文；省略时遵循服务端默认配置。",
+            "x-en-description": "Optional toggle to concatenate adjacent chunks (chunk_no ± 1) around each final Top-K hit for richer context."
+          },
+          "max_chunks_per_paper": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "可选：最终输出中单篇论文最多返回的独立切片数（0 表示不限，1 表示强制每篇论文 1 条并折叠次优切片到 extra_chunks）；省略时遵循服务端 FINAL_PAPER_CAP。",
+            "x-en-description": "Optional per-paper cap in final output (0 = unlimited, 1 = one hit per paper with secondary chunks folded into extra_chunks)."
           },
           "source_types": {
             "type": "array",
@@ -413,7 +436,8 @@ OPENAI_TOOLS = json.loads(r"""
           },
           "filters": {
             "type": "object",
-            "description": "结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n⚠️ 宽松（软）语义：chunk 侧元数据缺失的文档不会被排除——例如按年份过滤时，\n缺年份信息的 chunk 仍可能返回。需要严格范围保证时勿当硬约束使用，\n表述结论时注明范围为\"近似过滤\"。\n数值/日期字段支持区间：{\"gte\":2020,\"lte\":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{\"author\":[\"Hinton\"],\"publication_published_year\":{\"gte\":2023},\n    \"topics\":{\"dimensions\":{\"primary_topic_domain\":\"Health Sciences\"}}}\n",
+            "description": "结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n生产默认启用严格硬过滤（SEARCH_STRICT_FILTERS_DEFAULT=true）：缺失/空/0 值文档不放行；\n如需局部放宽以保留元数据缺失文档，可在 filters 中显式传 \"include_missing\": true。\n数值/日期字段支持区间：{\"gte\":2020,\"lte\":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{\"author\":[\"Hinton\"],\"publication_published_year\":{\"gte\":2023},\n    \"primary_topic_field\":\"Computer Science\",\"access_is_oa\":\"true\"}\n",
+            "x-en-description": "Optional recall-time structured filters pushed down to both OpenSearch and Milvus\n(AND across fields, OR within same-field arrays). Production defaults to strict\nhard filtering (missing/empty metadata values are excluded; pass\n\"include_missing\": true inside filters only when you explicitly want soft fallback).\nNumeric/date fields accept {\"gte\":..,\"lte\":..} or [min,max].\n",
             "properties": {
               "lang": {
                 "description": "语言代码，如 \"en\"、\"zh\"；也接受别名 language。"
@@ -421,14 +445,26 @@ OPENAI_TOOLS = json.loads(r"""
               "metadata_type": {
                 "description": "资源类型，仅单值：\"paper\" 或 \"ebook\"。"
               },
+              "type": {
+                "description": "文献类型（string 或 string[]），如 \"article\"、\"review\"、\"preprint\"。"
+              },
+              "indexed_in": {
+                "description": "收录来源白名单（string 或 string[]），如 \"openalex\"、\"pubmed\"。"
+              },
+              "doi": {
+                "description": "规范化小写 DOI（string 或 string[]），仅精确匹配。"
+              },
               "author": {
                 "description": "作者名，string 或 string[]（数组=任一命中）。"
               },
               "publication_venue_name_unified": {
-                "description": "发表载体名称（期刊/会议，规范化名，适合精确匹配）。"
+                "description": "发表载体名称（期刊/会议，规范化名，支持精确匹配或模糊匹配）。"
               },
               "publication_venue_type": {
                 "description": "载体类型：\"journal\"、\"conference\"、\"repository\"、\"book series\"、\"ebook platform\"、\"metadata\"、\"raidRegistry\"、\"igsnCatalog\"、\"other\"（不区分大小写）。"
+              },
+              "access_is_oa": {
+                "description": "开放获取状态（string 或 string[]）：\"true\"、\"false\"、\"unknown\"。"
               },
               "publication_published_year": {
                 "description": "发表年份，单值或区间（{\"gte\":..,\"lte\":..} / [min,max]）。"
@@ -443,13 +479,27 @@ OPENAI_TOOLS = json.loads(r"""
                 "description": "高影响力被引次数，单值或区间。"
               },
               "title": {
-                "description": "标题精确匹配（标题检索一般更适合 search_papers）。"
+                "description": "标题精确匹配（标题检索一般更适合 search / search_metadata）。"
+              },
+              "primary_topic_field": {
+                "description": "26 个 OpenAlex 一级学科（string 或 string[]，如 \"Computer Science\"、\"Medicine\"；也接受别名 primary_topic.field.display_name）。"
+              },
+              "primary_topic_subfield": {
+                "description": "二级学科子领域（也接受别名 primary_topic.subfield.display_name）。"
               },
               "topics": {
-                "description": "主题组合过滤：{\"logic\":\"and|or\",\"dimensions\":{\"primary_topic\":\"...\",\"primary_topic_domain\":\"Physical Sciences|Social Sciences|Health Sciences|Life Sciences\"}}；logic 省略默认 or。"
+                "description": "主题组合过滤：{\"logic\":\"and|or\",\"dimensions\":{\"primary_topic\":\"...\",\"primary_topic_field\":\"...\",\"primary_topic_domain\":\"Physical Sciences|Social Sciences|Health Sciences|Life Sciences\"}}；logic 省略默认 or。"
+              },
+              "strict_filters": {
+                "type": "boolean",
+                "description": "显式控制本次请求是否严格硬过滤（生产默认 true）。"
+              },
+              "include_missing": {
+                "type": "boolean",
+                "description": "设为 true 时放行过滤字段缺失/空/0 值的文档（覆盖生产默认硬过滤）。"
               },
               "doc_id": {
-                "description": "唯一的硬约束字段（其余字段均为软语义）：命中绝不越出给定集合。\n值为 64 位小写 hex sha256（即 search_papers 返回的 doc_id；仅有全文的论文才有），\nstring 或 string[]，仅 eq/in。去重后上限默认 1000，超限返回 400 SCOPE_TOO_LARGE；\n显式传空数组返回 200 空 hits（候选集为空，不退化为全局检索）。\n典型用法：先 search_papers 圈定候选集合，再在集合内做受限语义检索。\n"
+                "description": "强 scope 硬约束字段：命中绝不越出给定集合（不受 include_missing 影响）。\n值为 64 位小写 hex sha256（即 search / search_metadata 返回的 doc_id；仅有全文的论文才有），\nstring 或 string[]，仅 eq/in。去重后上限默认 1000，超限返回 400 SCOPE_TOO_LARGE；\n显式传空数组返回 200 空 hits（候选集为空，不退化为全局检索）。\n典型用法：先 search / search_metadata 圈定候选集合，再在集合内做受限语义检索。\n"
               }
             }
           },
@@ -630,7 +680,7 @@ ANTHROPIC_TOOLS = json.loads(r"""
 [
   {
     "name": "search",
-    "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、citation_count、\npublication_venue_type、metadata_type、language（EQ/IN）及精确 publication_venue_name_unified（EQ/IN）\n过滤无损透传至语义检索。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、\npublication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，\n语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。\n按作者查论文时勿将作者姓名放进 query（query 不检索 author 字段），请留空 query 或只写主题词并配 author match 过滤；\n勿对 title 使用 FILTER_OP_MATCH（搜标题直接传 query）；\n开放式高召回调研建议使用 mode=\"rrf\"（可配 sub_queries=3）+ exclude_ids 多轮检索并结合 list_paper_relations 扩引文\n（若某预印本条目的 CITATIONS 返回 0，改查正式发表版或用 search_metadata 过滤 references_unique_id + FILTER_OP_CONTAINS）。\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带原始正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
+    "description": "Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、\n参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、\n自动跨版本去重并支持超时/零命中/低置信度安全回退（未补位低置信结果会标记 route.low_confidence=true）。\n覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。\n论文场景下支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、\ncitation_count、publication_venue_type、metadata_type、type（EQ/CONTAINS/IN）、\nindexed_in（EQ/CONTAINS/IN）、doi（EQ/IN）、language（EQ/IN）、\npublication_venue_name_unified（EQ/IN）、primary_topic.field.display_name（26 个一级学科，EQ/IN）\n与 access_is_oa（EQ/IN）过滤无损透传至语义检索，并自动做权威元数据回表硬约束核验。\n常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、\npublication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，\n语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。\n按作者查论文时勿将作者姓名放进 query（query 不检索 author 字段），请留空 query 或只写主题词并配 author match 过滤；\n勿对 title 使用 FILTER_OP_MATCH（搜标题直接传 query）；\n开放式高召回调研建议使用 mode=\"rrf\"（可配 sub_queries=3）+ exclude_ids 多轮检索并结合 list_paper_relations 扩引文\n（若某预印本条目的 CITATIONS 返回 0，改查正式发表版或用 search_metadata 过滤 references_unique_id + FILTER_OP_CONTAINS）。\n仅当需要复杂多字段筛选/游标深翻页时改用 search_metadata，仅当强要求每条结果必带原始正文片段时传 mode=\"agentic\" 或改用 semantic_search。",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -737,8 +787,8 @@ ANTHROPIC_TOOLS = json.loads(r"""
         "filters": {
           "type": "array",
           "maxItems": 128,
-          "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
-          "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase). Filter authors via field=\"author\" + operator=\"match\" (keep author names out of query), and venue abbreviations via field=\"publication_venue_name_unified\" + operator=\"match_phrase\" rather than \"eq\".",
+          "description": "可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。论文场景下年份/日期/引用/venue_type/metadata_type/type/indexed_in/doi/language/精确期刊/一级学科(primary_topic.field.display_name)/access_is_oa 合法条件均可无损透传语义通道并经权威回表复核；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。",
+          "x-en-description": "Optional structured filters. Operator accepts both canonical names (FILTER_OP_GTE) and shorthands (eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase). For papers, valid filters on year, date, citations, venue_type, metadata_type, type, indexed_in, doi, language, exact venue, top-level discipline (primary_topic.field.display_name), and access_is_oa pass through to semantic search with authoritative hydration verification. Filter authors via field=\"author\" + operator=\"match\" (keep author names out of query), and venue abbreviations via field=\"publication_venue_name_unified\" + operator=\"match_phrase\" rather than \"eq\".",
           "items": {
             "type": "object",
             "required": [
@@ -899,7 +949,18 @@ ANTHROPIC_TOOLS = json.loads(r"""
             "STRONG"
           ],
           "default": "NONE",
-          "description": "模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters_advanced 的 language 字段（如 {\"field\":\"language\",\"value\":\"en\"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n"
+          "description": "模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost / type_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters 的 language 字段（如 {\"field\":\"language\",\"value\":\"en\"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n"
+        },
+        "type_boost": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "MILD",
+            "STRONG"
+          ],
+          "default": "MILD",
+          "description": "模糊搜索文献类型分级加权（仅 collection=papers、query 非空、未传 sort、未传 cursor 且 filters 未显式限定 type 时生效）。默认 MILD：压制撤稿/勘误/非正文噪音并轻度偏好核心学术论文；需要纯 BM25 或 cursor 深翻页时请显式传 NONE。可与 freshness_boost / impact_boost / language_affinity 叠加。",
+          "x-en-description": "Publication-type soft ranking boost for papers when query is non-empty and no sort/cursor/type filter is set. Defaults to MILD (demotes retractions/paratext/errata while slightly preferring peer-reviewed articles). Pass NONE for pure BM25 or cursor deep pagination."
         },
         "filters": {
           "type": "array",
@@ -1014,7 +1075,19 @@ ANTHROPIC_TOOLS = json.loads(r"""
           "default": 10,
           "minimum": 1,
           "maximum": 100,
-          "description": "返回命中条数上限，合法 1-100（服务端校验，超出报 400）。\n实际条数还受 mode 影响：balanced 单路混合召回在服务端固定截到约 50 条，\ntop_k 超过 50 时多出的部分不会返回；fast 与 quality 可取到 top_k。\n另外同一篇论文最多返回约 3 个 chunk，因此高 top_k 需要命中足够多的不同论文。\n"
+          "description": "返回命中条数上限，合法 1-100（服务端校验，超出报 400）。\n线上默认启用两阶段篇级去重（FINAL_PAPER_CAP=1）：最终每篇论文占 1 个主坑位，\n同论文次优正文切片折叠进 extra_chunks（窄 doc_id 硬 scope 自动豁免）；\n如需单篇论文返回多条独立切片，可显式传 max_chunks_per_paper。\n",
+          "x-en-description": "Maximum number of hits to return (1-100). Production enables two-stage paper-level\ndeduplication by default (FINAL_PAPER_CAP=1): one primary hit per paper with\nsecondary passages folded into extra_chunks (relaxed automatically for narrow\ndoc_id scopes, or override via max_chunks_per_paper).\n"
+        },
+        "expand_neighbors": {
+          "type": "boolean",
+          "description": "可选：是否对最终 Top-K 命中拼接相邻切片（chunk_no±1）以补全上下文；省略时遵循服务端默认配置。",
+          "x-en-description": "Optional toggle to concatenate adjacent chunks (chunk_no ± 1) around each final Top-K hit for richer context."
+        },
+        "max_chunks_per_paper": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "可选：最终输出中单篇论文最多返回的独立切片数（0 表示不限，1 表示强制每篇论文 1 条并折叠次优切片到 extra_chunks）；省略时遵循服务端 FINAL_PAPER_CAP。",
+          "x-en-description": "Optional per-paper cap in final output (0 = unlimited, 1 = one hit per paper with secondary chunks folded into extra_chunks)."
         },
         "source_types": {
           "type": "array",
@@ -1028,7 +1101,8 @@ ANTHROPIC_TOOLS = json.loads(r"""
         },
         "filters": {
           "type": "object",
-          "description": "结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n⚠️ 宽松（软）语义：chunk 侧元数据缺失的文档不会被排除——例如按年份过滤时，\n缺年份信息的 chunk 仍可能返回。需要严格范围保证时勿当硬约束使用，\n表述结论时注明范围为\"近似过滤\"。\n数值/日期字段支持区间：{\"gte\":2020,\"lte\":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{\"author\":[\"Hinton\"],\"publication_published_year\":{\"gte\":2023},\n    \"topics\":{\"dimensions\":{\"primary_topic_domain\":\"Health Sciences\"}}}\n",
+          "description": "结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n生产默认启用严格硬过滤（SEARCH_STRICT_FILTERS_DEFAULT=true）：缺失/空/0 值文档不放行；\n如需局部放宽以保留元数据缺失文档，可在 filters 中显式传 \"include_missing\": true。\n数值/日期字段支持区间：{\"gte\":2020,\"lte\":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{\"author\":[\"Hinton\"],\"publication_published_year\":{\"gte\":2023},\n    \"primary_topic_field\":\"Computer Science\",\"access_is_oa\":\"true\"}\n",
+          "x-en-description": "Optional recall-time structured filters pushed down to both OpenSearch and Milvus\n(AND across fields, OR within same-field arrays). Production defaults to strict\nhard filtering (missing/empty metadata values are excluded; pass\n\"include_missing\": true inside filters only when you explicitly want soft fallback).\nNumeric/date fields accept {\"gte\":..,\"lte\":..} or [min,max].\n",
           "properties": {
             "lang": {
               "description": "语言代码，如 \"en\"、\"zh\"；也接受别名 language。"
@@ -1036,14 +1110,26 @@ ANTHROPIC_TOOLS = json.loads(r"""
             "metadata_type": {
               "description": "资源类型，仅单值：\"paper\" 或 \"ebook\"。"
             },
+            "type": {
+              "description": "文献类型（string 或 string[]），如 \"article\"、\"review\"、\"preprint\"。"
+            },
+            "indexed_in": {
+              "description": "收录来源白名单（string 或 string[]），如 \"openalex\"、\"pubmed\"。"
+            },
+            "doi": {
+              "description": "规范化小写 DOI（string 或 string[]），仅精确匹配。"
+            },
             "author": {
               "description": "作者名，string 或 string[]（数组=任一命中）。"
             },
             "publication_venue_name_unified": {
-              "description": "发表载体名称（期刊/会议，规范化名，适合精确匹配）。"
+              "description": "发表载体名称（期刊/会议，规范化名，支持精确匹配或模糊匹配）。"
             },
             "publication_venue_type": {
               "description": "载体类型：\"journal\"、\"conference\"、\"repository\"、\"book series\"、\"ebook platform\"、\"metadata\"、\"raidRegistry\"、\"igsnCatalog\"、\"other\"（不区分大小写）。"
+            },
+            "access_is_oa": {
+              "description": "开放获取状态（string 或 string[]）：\"true\"、\"false\"、\"unknown\"。"
             },
             "publication_published_year": {
               "description": "发表年份，单值或区间（{\"gte\":..,\"lte\":..} / [min,max]）。"
@@ -1058,13 +1144,27 @@ ANTHROPIC_TOOLS = json.loads(r"""
               "description": "高影响力被引次数，单值或区间。"
             },
             "title": {
-              "description": "标题精确匹配（标题检索一般更适合 search_papers）。"
+              "description": "标题精确匹配（标题检索一般更适合 search / search_metadata）。"
+            },
+            "primary_topic_field": {
+              "description": "26 个 OpenAlex 一级学科（string 或 string[]，如 \"Computer Science\"、\"Medicine\"；也接受别名 primary_topic.field.display_name）。"
+            },
+            "primary_topic_subfield": {
+              "description": "二级学科子领域（也接受别名 primary_topic.subfield.display_name）。"
             },
             "topics": {
-              "description": "主题组合过滤：{\"logic\":\"and|or\",\"dimensions\":{\"primary_topic\":\"...\",\"primary_topic_domain\":\"Physical Sciences|Social Sciences|Health Sciences|Life Sciences\"}}；logic 省略默认 or。"
+              "description": "主题组合过滤：{\"logic\":\"and|or\",\"dimensions\":{\"primary_topic\":\"...\",\"primary_topic_field\":\"...\",\"primary_topic_domain\":\"Physical Sciences|Social Sciences|Health Sciences|Life Sciences\"}}；logic 省略默认 or。"
+            },
+            "strict_filters": {
+              "type": "boolean",
+              "description": "显式控制本次请求是否严格硬过滤（生产默认 true）。"
+            },
+            "include_missing": {
+              "type": "boolean",
+              "description": "设为 true 时放行过滤字段缺失/空/0 值的文档（覆盖生产默认硬过滤）。"
             },
             "doc_id": {
-              "description": "唯一的硬约束字段（其余字段均为软语义）：命中绝不越出给定集合。\n值为 64 位小写 hex sha256（即 search_papers 返回的 doc_id；仅有全文的论文才有），\nstring 或 string[]，仅 eq/in。去重后上限默认 1000，超限返回 400 SCOPE_TOO_LARGE；\n显式传空数组返回 200 空 hits（候选集为空，不退化为全局检索）。\n典型用法：先 search_papers 圈定候选集合，再在集合内做受限语义检索。\n"
+              "description": "强 scope 硬约束字段：命中绝不越出给定集合（不受 include_missing 影响）。\n值为 64 位小写 hex sha256（即 search / search_metadata 返回的 doc_id；仅有全文的论文才有），\nstring 或 string[]，仅 eq/in。去重后上限默认 1000，超限返回 400 SCOPE_TOO_LARGE；\n显式传空数组返回 200 空 hits（候选集为空，不退化为全局检索）。\n典型用法：先 search / search_metadata 圈定候选集合，再在集合内做受限语义检索。\n"
             }
           }
         },
