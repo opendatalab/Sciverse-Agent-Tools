@@ -144,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.republish_version != '' }}
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - name: Normalize version
@@ -223,3 +223,20 @@ jobs:
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
           CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
         run: bash "$RUNNER_TEMP/publish.sh" "${{ steps.ver.outputs.version }}"
+
+      - name: Ensure GitHub Release and web-skill.tgz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.ver.outputs.version }}
+        run: |
+          bash scripts/build.sh
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            NOTES=$(git log -1 --pretty=%b "$TAG")
+            if [ -n "$NOTES" ]; then
+              gh release create "$TAG" --title "$TAG" --notes "$NOTES"
+            else
+              gh release create "$TAG" --title "$TAG" --generate-notes
+            fi
+          fi
+          gh release upload "$TAG" dist/web-skill.tgz --clobber
+          echo "verified GitHub Release $TAG with web-skill.tgz"
