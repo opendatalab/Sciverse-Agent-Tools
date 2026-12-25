@@ -29,6 +29,17 @@
 set -euo pipefail
 
 VERSION="${1:?usage: publish.sh <version>}"
+# npx 运行 semantic-release@24 时，其依赖 @semantic-release/npm 会把旧版 npm@10
+# 塞到 PATH 最前面，覆盖宿主 Node 24 自带的 npm >= 11.5.1，导致 OIDC 校验失败。
+# 优先解析与当前 node 同目录的 npm 二进制，确保始终使用宿主 npm 11+。
+if [ -z "${NPM_BIN:-}" ]; then
+  NODE_DIR="$(dirname "$(command -v node)")"
+  if [ -x "${NODE_DIR}/npm" ]; then
+    NPM_BIN="${NODE_DIR}/npm"
+  else
+    NPM_BIN="npm"
+  fi
+fi
 echo "================================="
 echo "Publishing Sciverse-Agent-Tools v${VERSION}"
 echo "================================="
@@ -36,7 +47,7 @@ echo "================================="
 # 工具：检查 npm 上某版本是否已发过
 npm_version_exists() {
   local pkg="$1" ver="$2"
-  npm view "${pkg}@${ver}" version --registry=https://registry.npmjs.org 2>/dev/null \
+  "${NPM_BIN}" view "${pkg}@${ver}" version --registry=https://registry.npmjs.org 2>/dev/null \
     | grep -q "^${ver}$"
 }
 
@@ -48,17 +59,17 @@ npm_assert_oidc_ready() {
     exit 1
   fi
   local npm_ver
-  npm_ver=$(npm --version)
+  npm_ver=$("${NPM_BIN}" --version)
   if ! node -e '
     const [maj, min, pat] = process.argv[1].split("-")[0].split(".").map(Number);
     const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
     process.exit(ok ? 0 : 1);
   ' "${npm_ver}"; then
-    echo "  ✗ npm Trusted Publishing (OIDC) 需要 npm >= 11.5.1，当前为 ${npm_ver}。" >&2
+    echo "  ✗ npm Trusted Publishing (OIDC) 需要 npm >= 11.5.1，当前为 ${npm_ver}（${NPM_BIN}）。" >&2
     echo "    请在 workflow 中使用 Node 24+ 或先执行 'npm install -g npm@latest'。" >&2
     exit 1
   fi
-  echo "  ✓ Using npm Trusted Publishing (OIDC), npm v${npm_ver}"
+  echo "  ✓ Using npm Trusted Publishing (OIDC), npm v${npm_ver} (${NPM_BIN})"
 }
 
 # 工具：发布单个 npm 包。
@@ -76,14 +87,14 @@ npm_publish_pkg() {
     echo "  Using explicit NPM_TOKEN (local/fallback mode)"
     echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > .npmrc
     local who
-    who=$(npm whoami --registry=https://registry.npmjs.org 2>&1) || {
+    who=$("${NPM_BIN}" whoami --registry=https://registry.npmjs.org 2>&1) || {
       rm -f .npmrc
       echo "  ✗ NPM auth check failed: ${who}" >&2
       echo "    NPM_TOKEN 可能过期/被吊销/类型不对（2FA 账号需 Granular Access token）。" >&2
       exit 1
     }
     echo "  ✓ NPM authed as: ${who}"
-    if ! npm publish --access public --registry=https://registry.npmjs.org; then
+    if ! "${NPM_BIN}" publish --access public --registry=https://registry.npmjs.org; then
       rm -f .npmrc
       exit 1
     fi
@@ -94,7 +105,7 @@ npm_publish_pkg() {
     rm -f .npmrc
     (
       unset NODE_AUTH_TOKEN NPM_TOKEN npm_config__authToken NPM_CONFIG__AUTHTOKEN
-      npm publish --access public --registry=https://registry.npmjs.org
+      "${NPM_BIN}" publish --access public --registry=https://registry.npmjs.org
     )
   fi
 }
@@ -113,14 +124,14 @@ cd ../..
 # ---- 2. npm sciverse ----
 echo "[2/4] npm: sciverse"
 cd packages/typescript
-npm run build
+"${NPM_BIN}" run build
 npm_publish_pkg "sciverse" "${VERSION}"
 cd ../..
 
 # ---- 3. npm sciverse-mcp-server ----
 echo "[3/4] npm: sciverse-mcp-server"
 cd packages/mcp
-npm run build
+"${NPM_BIN}" run build
 npm_publish_pkg "sciverse-mcp-server" "${VERSION}"
 cd ../..
 
@@ -130,7 +141,7 @@ echo "[4/4] ClawHub: sciverse-academic-retrieval"
 # 版本上把 'clawhub@latest' 当成命令名查 PATH 而不是包名（GitHub
 # Actions ubuntu runner 上 npm 11 行为）。
 echo "Installing clawhub CLI..."
-npm install --global --no-audit --no-fund clawhub@latest
+"${NPM_BIN}" install --global --no-audit --no-fund clawhub@latest
 CLAWHUB_BIN="$(command -v clawhub)"
 if [ -z "${CLAWHUB_BIN}" ]; then
   echo "ClawHub CLI install failed" >&2
