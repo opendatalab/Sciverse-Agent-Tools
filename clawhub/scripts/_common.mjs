@@ -96,8 +96,10 @@ export function readJsonArg() {
 // 便利参数不翻译=静默失效，所以必须在脚本侧转换）。
 const META_PASSTHROUGH = [
   "query", "page", "page_size", "fields", "collection", "cursor", "facets",
-  "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
+  "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity", "type_boost",
 ];
+const BOOST_FIELDS = ["freshness_boost", "impact_boost", "language_affinity", "type_boost"];
+const BOOST_VALUES = ["NONE", "MILD", "STRONG"];
 
 export function argumentError(message) {
   console.error(`[sciverse] ${message}`);
@@ -185,6 +187,11 @@ export function toMetadataPayload(args) {
   validateCollection(collection);
   if (args.allow_relaxation !== undefined && typeof args.allow_relaxation !== "boolean") {
     argumentError("allow_relaxation 必须是布尔值");
+  }
+  for (const bf of BOOST_FIELDS) {
+    if (args[bf] !== undefined && !BOOST_VALUES.includes(args[bf])) {
+      argumentError(`${bf} 仅支持 NONE / MILD / STRONG`);
+    }
   }
   return { ...args, collection };
 }

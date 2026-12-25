@@ -10,11 +10,13 @@ export interface paths {
      * 统一学术检索（默认首选入口）
      * @description Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、
      * 参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、
-     * 自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。
+     * 自动跨版本去重并支持超时/零命中/低置信度安全回退（未补位低置信结果会标记 route.low_confidence=true）。
      * 覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。
-     * 支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、citation_count、
-     * publication_venue_type、metadata_type、language（EQ/IN）及精确 publication_venue_name_unified（EQ/IN）
-     * 过滤无损透传至语义检索。
+     * 论文场景下支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、
+     * citation_count、publication_venue_type、metadata_type、type（EQ/CONTAINS/IN）、
+     * indexed_in（EQ/CONTAINS/IN）、doi（EQ/IN）、language（EQ/IN）、
+     * publication_venue_name_unified（EQ/IN）、primary_topic.field.display_name（26 个一级学科，EQ/IN）
+     * 与 access_is_oa（EQ/IN）过滤无损透传至语义检索，并自动做权威元数据回表硬约束核验。
      * 常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、
      * publication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，
      * 语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。
@@ -153,7 +155,7 @@ export interface components {
       exclude_ids?: string[];
       /** @description 可选，限定论文收录来源白名单（仅 papers，如 ["openalex"]），保留双引擎智能路由。 */
       indexed_in?: string[];
-      /** @description 可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。 */
+      /** @description 可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。论文场景下年份/日期/引用/venue_type/metadata_type/type/indexed_in/doi/language/精确期刊/一级学科(primary_topic.field.display_name)/access_is_oa 合法条件均可无损透传语义通道并经权威回表复核；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。 */
       filters?: {
           field: string;
           operator?: string;
@@ -196,6 +198,8 @@ export interface components {
         normalized_query?: string;
         indexed_in?: string[];
         hydrated?: boolean;
+        /** @description 语义通道精排 Top-1 低于低置信度阈值且未由元数据补位时为 true，提示调用方改写查询或放宽过滤。 */
+        low_confidence?: boolean;
       };
       elapsed_ms?: number;
     };
@@ -263,14 +267,20 @@ export interface components {
        * （假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；
        * 语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关
        * 结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /
-       * impact_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用
-       * filters_advanced 的 language 字段（如 {"field":"language","value":"en"}，
+       * impact_boost / type_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用
+       * filters 的 language 字段（如 {"field":"language","value":"en"}，
        * 软硬两层语义不同：本参数只调序，filter 直接排除）。
        *
        * @default NONE
        * @enum {string}
        */
       language_affinity?: "NONE" | "MILD" | "STRONG";
+      /**
+       * @description 模糊搜索文献类型分级加权（仅 collection=papers、query 非空、未传 sort、未传 cursor 且 filters 未显式限定 type 时生效）。默认 MILD：压制撤稿/勘误/非正文噪音并轻度偏好核心学术论文；需要纯 BM25 或 cursor 深翻页时请显式传 NONE。可与 freshness_boost / impact_boost / language_affinity 叠加。
+       * @default MILD
+       * @enum {string}
+       */
+      type_boost?: "NONE" | "MILD" | "STRONG";
       /** @description 按当前实体 catalog 的字段能力填写。 */
       filters?: ({
           field: string;
@@ -412,7 +422,7 @@ export interface components {
        * （假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；
        * 语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关
        * 结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /
-       * impact_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用
+       * impact_boost / type_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用
        * filters_advanced 的 language 字段（如 {"field":"language","value":"en"}，
        * 软硬两层语义不同：本参数只调序，filter 直接排除）。
        *
@@ -420,6 +430,14 @@ export interface components {
        * @enum {string}
        */
       language_affinity?: "NONE" | "MILD" | "STRONG";
+      /**
+       * @description 模糊搜索文献类型分级加权（默认 MILD，压制撤稿/勘误/非正文噪音并轻度偏好核心学术论文）；
+       * 仅 collection=papers、query 非空且未传 sort/cursor/type 过滤时生效；纯 BM25 或 cursor 深翻页请显式传 NONE。
+       *
+       * @default MILD
+       * @enum {string}
+       */
+      type_boost?: "NONE" | "MILD" | "STRONG";
       /** @default 1 */
       page?: number;
       /**
@@ -500,7 +518,7 @@ export interface components {
     PaperMetadata: {
       /** @description 元数据记录的全局唯一 ID（任何记录都有，与是否有全文无关）。 */
       unique_id: string;
-      /** @description 全文 artifact 的内容哈希（sha256）。仅当文档存在全文时返回；元数据-only 记录无此字段，且无法用 doc_id 过滤命中。 */
+      /** @description 全文 artifact 的内容哈希（sha256）。在 papers/books/patents 中均为系统句柄字段，支持在 fields 显式投影及 filters 过滤；仅当文档存在全文哈希时返回，元数据-only 记录无此字段。 */
       doc_id?: string;
       /** @description 正文对当前调用方是否可见 = 文档有全文（后端 access_xinghe_repository_process_status==1）且调用方被授权读全文 artifact。true 时可用 doc_id 调 read_content 取正文；false 表示无全文或无读取权限。服务端注入，不受 fields 投影影响。 */
       is_content_accessible?: boolean;
@@ -523,37 +541,48 @@ export interface components {
       query: string;
       /**
        * @description 返回命中条数上限，合法 1-100（服务端校验，超出报 400）。
-       * 实际条数还受 mode 影响：balanced 单路混合召回在服务端固定截到约 50 条，
-       * top_k 超过 50 时多出的部分不会返回；fast 与 quality 可取到 top_k。
-       * 另外同一篇论文最多返回约 3 个 chunk，因此高 top_k 需要命中足够多的不同论文。
+       * 线上默认启用两阶段篇级去重（FINAL_PAPER_CAP=1）：最终每篇论文占 1 个主坑位，
+       * 同论文次优正文切片折叠进 extra_chunks（窄 doc_id 硬 scope 自动豁免）；
+       * 如需单篇论文返回多条独立切片，可显式传 max_chunks_per_paper。
        *
        * @default 10
        */
       top_k?: number;
+      /** @description 可选：是否对最终 Top-K 命中拼接相邻切片（chunk_no±1）以补全上下文；省略时遵循服务端默认配置。 */
+      expand_neighbors?: boolean;
+      /** @description 可选：最终输出中单篇论文最多返回的独立切片数（0 表示不限，1 表示强制每篇论文 1 条并折叠次优切片到 extra_chunks）；省略时遵循服务端 FINAL_PAPER_CAP。 */
+      max_chunks_per_paper?: number;
       source_types?: ("web" | "pdf")[];
       /**
        * @description 结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，
        * 不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。
-       * ⚠️ 宽松（软）语义：chunk 侧元数据缺失的文档不会被排除——例如按年份过滤时，
-       * 缺年份信息的 chunk 仍可能返回。需要严格范围保证时勿当硬约束使用，
-       * 表述结论时注明范围为"近似过滤"。
+       * 生产默认启用严格硬过滤（SEARCH_STRICT_FILTERS_DEFAULT=true）：缺失/空/0 值文档不放行；
+       * 如需局部放宽以保留元数据缺失文档，可在 filters 中显式传 "include_missing": true。
        * 数值/日期字段支持区间：{"gte":2020,"lte":2025} 或 [min,max]（null 表示一侧不限）；
        * 日期接受 YYYY / YYYY-MM / YYYY-MM-DD。
        * 实际可用字段受账号字段权限约束；未知字段服务端返回 400。
        * 例：{"author":["Hinton"],"publication_published_year":{"gte":2023},
-       *     "topics":{"dimensions":{"primary_topic_domain":"Health Sciences"}}}
+       *     "primary_topic_field":"Computer Science","access_is_oa":"true"}
        */
       filters?: {
         /** @description 语言代码，如 "en"、"zh"；也接受别名 language。 */
         lang?: unknown;
         /** @description 资源类型，仅单值："paper" 或 "ebook"。 */
         metadata_type?: unknown;
+        /** @description 文献类型（string 或 string[]），如 "article"、"review"、"preprint"。 */
+        type?: unknown;
+        /** @description 收录来源白名单（string 或 string[]），如 "openalex"、"pubmed"。 */
+        indexed_in?: unknown;
+        /** @description 规范化小写 DOI（string 或 string[]），仅精确匹配。 */
+        doi?: unknown;
         /** @description 作者名，string 或 string[]（数组=任一命中）。 */
         author?: unknown;
-        /** @description 发表载体名称（期刊/会议，规范化名，适合精确匹配）。 */
+        /** @description 发表载体名称（期刊/会议，规范化名，支持精确匹配或模糊匹配）。 */
         publication_venue_name_unified?: unknown;
         /** @description 载体类型："journal"、"conference"、"repository"、"book series"、"ebook platform"、"metadata"、"raidRegistry"、"igsnCatalog"、"other"（不区分大小写）。 */
         publication_venue_type?: unknown;
+        /** @description 开放获取状态（string 或 string[]）："true"、"false"、"unknown"。 */
+        access_is_oa?: unknown;
         /** @description 发表年份，单值或区间（{"gte":..,"lte":..} / [min,max]）。 */
         publication_published_year?: unknown;
         /** @description 发表日期，"YYYY[-MM[-DD]]" 单值或区间。 */
@@ -562,16 +591,24 @@ export interface components {
         citation_count?: unknown;
         /** @description 高影响力被引次数，单值或区间。 */
         influential_citation_count?: unknown;
-        /** @description 标题精确匹配（标题检索一般更适合 search_papers）。 */
+        /** @description 标题精确匹配（标题检索一般更适合 search / search_metadata）。 */
         title?: unknown;
-        /** @description 主题组合过滤：{"logic":"and|or","dimensions":{"primary_topic":"...","primary_topic_domain":"Physical Sciences|Social Sciences|Health Sciences|Life Sciences"}}；logic 省略默认 or。 */
+        /** @description 26 个 OpenAlex 一级学科（string 或 string[]，如 "Computer Science"、"Medicine"；也接受别名 primary_topic.field.display_name）。 */
+        primary_topic_field?: unknown;
+        /** @description 二级学科子领域（也接受别名 primary_topic.subfield.display_name）。 */
+        primary_topic_subfield?: unknown;
+        /** @description 主题组合过滤：{"logic":"and|or","dimensions":{"primary_topic":"...","primary_topic_field":"...","primary_topic_domain":"Physical Sciences|Social Sciences|Health Sciences|Life Sciences"}}；logic 省略默认 or。 */
         topics?: unknown;
+        /** @description 显式控制本次请求是否严格硬过滤（生产默认 true）。 */
+        strict_filters?: boolean;
+        /** @description 设为 true 时放行过滤字段缺失/空/0 值的文档（覆盖生产默认硬过滤）。 */
+        include_missing?: boolean;
         /**
-         * @description 唯一的硬约束字段（其余字段均为软语义）：命中绝不越出给定集合。
-         * 值为 64 位小写 hex sha256（即 search_papers 返回的 doc_id；仅有全文的论文才有），
+         * @description 强 scope 硬约束字段：命中绝不越出给定集合（不受 include_missing 影响）。
+         * 值为 64 位小写 hex sha256（即 search / search_metadata 返回的 doc_id；仅有全文的论文才有），
          * string 或 string[]，仅 eq/in。去重后上限默认 1000，超限返回 400 SCOPE_TOO_LARGE；
          * 显式传空数组返回 200 空 hits（候选集为空，不退化为全局检索）。
-         * 典型用法：先 search_papers 圈定候选集合，再在集合内做受限语义检索。
+         * 典型用法：先 search / search_metadata 圈定候选集合，再在集合内做受限语义检索。
          */
         doc_id?: unknown;
       };
@@ -587,6 +624,13 @@ export interface components {
       hits: components["schemas"]["SearchChunk"][];
       timings?: components["schemas"]["SearchPhaseTiming"][];
       rewrite_status?: components["schemas"]["RewriteStatus"];
+      /** @description 精排 Top-1 绝对相关性低于低置信度阈值（或触发全量拒识返回空列表）时为 true。 */
+      low_confidence?: boolean;
+      /**
+       * Format: float
+       * @description 精排原始 Top-1 相关性分（仅当 Reranker 成功执行时返回）。
+       */
+      top1_rerank_score?: number;
     };
     SearchPhaseTiming: {
       id?: string;
@@ -603,6 +647,9 @@ export interface components {
     SearchChunk: {
       chunk_id: string;
       doc_id: string;
+      unique_id?: string;
+      doi?: string;
+      section_path?: string;
       title: string;
       abstract?: string;
       chunk?: string;
@@ -621,6 +668,10 @@ export interface components {
       origin_es_score?: number | null;
       /** Format: float */
       origin_milvus_score?: number | null;
+      /** @description 篇级去重（FINAL_PAPER_CAP=1）时同篇论文折叠保留的次优正文切片列表。 */
+      extra_chunks?: {
+          [key: string]: unknown;
+        }[];
     };
     ReadContentResponse: {
       text: string;
@@ -737,11 +788,13 @@ export interface operations {
    * 统一学术检索（默认首选入口）
    * @description Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、
    * 参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、
-   * 自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。
+   * 自动跨版本去重并支持超时/零命中/低置信度安全回退（未补位低置信结果会标记 route.low_confidence=true）。
    * 覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。
-   * 支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、citation_count、
-   * publication_venue_type、metadata_type、language（EQ/IN）及精确 publication_venue_name_unified（EQ/IN）
-   * 过滤无损透传至语义检索。
+   * 论文场景下支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、
+   * citation_count、publication_venue_type、metadata_type、type（EQ/CONTAINS/IN）、
+   * indexed_in（EQ/CONTAINS/IN）、doi（EQ/IN）、language（EQ/IN）、
+   * publication_venue_name_unified（EQ/IN）、primary_topic.field.display_name（26 个一级学科，EQ/IN）
+   * 与 access_is_oa（EQ/IN）过滤无损透传至语义检索，并自动做权威元数据回表硬约束核验。
    * 常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、
    * publication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，
    * 语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。

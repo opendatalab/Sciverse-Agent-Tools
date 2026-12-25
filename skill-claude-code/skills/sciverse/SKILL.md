@@ -74,11 +74,16 @@ them automatically when this skill is active.
 Recommended default entry point for Sciverse academic search. Automatically routes
 keywords, DOIs, arXiv IDs, exact paper titles, citation strings, boolean expressions,
 and natural-language research questions between structured metadata retrieval and
-semantic chunk retrieval with cross-version deduplication and safe fallback.
-publication_published_year, publication_published_date (YYYY-MM-DD), citation_count,
-publication_venue_type, metadata_type, language (EQ/IN), and exact
-publication_venue_name_unified (EQ/IN) filters pass through losslessly to semantic
-retrieval. Supports papers (default), books, patents, authors, and sources, returning
+semantic chunk retrieval with cross-version deduplication and safe timeout/zero-hit/
+low-confidence fallback (unrecovered low-confidence semantic responses emit
+route.low_confidence=true).
+For collection="papers", valid filters on publication_published_year,
+publication_published_date (YYYY-MM-DD), citation_count, publication_venue_type,
+metadata_type, type (EQ/CONTAINS/IN), indexed_in (EQ/CONTAINS/IN), doi (EQ/IN),
+language (EQ/IN), exact publication_venue_name_unified (EQ/IN),
+primary_topic.field.display_name (26 disciplines, EQ/IN), and access_is_oa (EQ/IN)
+pass through losslessly to semantic retrieval with authoritative hydration verification.
+Supports papers (default), books, patents, authors, and sources, returning
 a token-efficient compact profile (10 results) by default with multi-hop anchors
 (authors, publication_published_year, publication_published_date when present,
 citation_count, unique_id, doc_id, has_fulltext, offset, page_no) so you can expand
@@ -272,14 +277,16 @@ search_metadata(
 semantic_search(
     query="attention",
     filters={"author": ["Hinton"],
-             "publication_published_year": {"gte": 2020}}
+             "publication_published_year": {"gte": 2020},
+             "primary_topic_field": "Computer Science",
+             "access_is_oa": "true"}
 )
     # filters apply at recall time (server-side), AND across fields;
-    # soft semantics: chunks missing that metadata are NOT excluded
+    # production defaults to strict hard filtering (pass include_missing: true to relax)
 ```
 
-For a hard guarantee, or meta-only constraints (fwci, citation graph,
-complex hit-sets), scope by doc_id — a HARD recall-time filter:
+For meta-only constraints (fwci, citation graph, complex hit-sets),
+scope by doc_id — a HARD recall-time scope unaffected by include_missing:
 
 ```
 search_metadata(..., fields=["doc_id","title"])
@@ -291,9 +298,11 @@ semantic_search(query="attention", filters={"doc_id": [...]})
 
 **6. Bias fuzzy search ranking (soft boosts — stackable):**
 
-Three multiplicative boosts reorder fuzzy-search results while keeping
-relevance. Only effective when `query` is non-empty; ignored when any
-sort is set; shallow paging while active (no `next_cursor`).
+Four multiplicative boosts (`freshness_boost` / `impact_boost` /
+`language_affinity` / `type_boost`) reorder fuzzy-search results while keeping
+relevance. `type_boost` defaults to `MILD` on papers (pass `NONE` for pure BM25
+or cursor deep pagination). Only effective when `query` is non-empty; ignored
+when any sort is set; shallow paging while active (no `next_cursor`).
 No implicit year sort is added. Explicit sort disables soft boosts.
 
 ```
@@ -355,8 +364,14 @@ search_metadata(collection="authors", filters=[{field: "orcid", operator: "FILTE
   `title` rejects fuzzy match operators (HTTP 400); search titles directly via `search(query=...)`.
 - **Avoid `FILTER_OP_EQ` on venue abbreviations** (e.g. `ACL`, `NAACL`, `NeurIPS`):
   use `publication_venue_name_unified` with `FILTER_OP_MATCH_PHRASE` or check canonical
-  names with `list_catalog` first. For day-level cutoffs, `publication_published_date`
-  (`YYYY-MM-DD`, `EQ/GT/GTE/LT/LTE`) passes through losslessly to semantic search.
+  names with `list_catalog` first. In `collection="papers"`, `search` passes through
+  `publication_published_year`, `publication_published_date` (`YYYY-MM-DD`), `citation_count`,
+  `publication_venue_type`, `metadata_type`, `type`, `indexed_in`, `doi`, `language`,
+  exact `publication_venue_name_unified`, `primary_topic.field.display_name`, and
+  `access_is_oa` to semantic search with authoritative hydration verification.
+- **Low-confidence signal**: if `search` returns `route.low_confidence: true` (or
+  `semantic_search` returns `low_confidence: true` / empty hits after low-score rejection),
+  broaden or reformulate the query or relax overly restrictive filters.
 - **Zero-citation preprint fallback**: if `list_paper_relations(relation="CITATIONS")`
   returns 0 (some older arXiv entries lack graph edges) or hits the 10,000 cap, check the
   published venue record or use `search_metadata` with `references_unique_id` + `FILTER_OP_CONTAINS`.
@@ -370,7 +385,7 @@ search_metadata(collection="authors", filters=[{field: "orcid", operator: "FILTE
   present (rather than starting at `offset=0` in the introduction). `read_content` returns
   `more: true` when more text is available; offset/limit are Unicode code points (not bytes) —
   page with `next_offset`.
-- **Pagination**: `semantic_search` top_k allows up to 100, but `balanced`
-  truncates to ~50 server-side — use `quality` (or `fast`) when you need more.
-  At most ~3 chunks come back per paper, so a high top_k needs many distinct
-  papers to be matched. `search_metadata` returns max 50 per page; use `page`.
+- **Pagination & chunk caps**: `semantic_search` `top_k` allows up to 100 and
+  enables paper-level deduplication by default (`FINAL_PAPER_CAP=1`, folding secondary
+  passages into `extra_chunks`; override with `max_chunks_per_paper` or `expand_neighbors=true`).
+  `search_metadata` returns max 50 per page; use `page` (or `cursor` with `type_boost="NONE"`).

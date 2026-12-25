@@ -469,6 +469,7 @@ async def test_metadata_accepts_generated_model_default_serialization():
         "query": "x", "collection": "papers", "page": 1, "page_size": 25,
         "allow_relaxation": True,
         "freshness_boost": "NONE", "impact_boost": "NONE", "language_affinity": "NONE",
+        "type_boost": "MILD",
     }
 
 
@@ -542,3 +543,40 @@ async def test_unified_search_validation():
             await c.search(query="x", response_profile="full")
         with pytest.raises(ValueError, match="Unknown search parameters"):
             await c.search(query="x", unknown_key=1)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_type_boost_and_semantic_new_params():
+    meta_route = respx.post("https://api.example/meta-search").respond(200, json={"results": [], "total_count": 0})
+    sem_route = respx.post("https://api.example/agentic-search").respond(
+        200, json={"hits": [], "low_confidence": True, "top1_rerank_score": 0.41}
+    )
+    async with AgentToolsClient(base_url="https://api.example", token="t") as c:
+        await c.search_metadata(query="transformer", type_boost="NONE", cursor="c1")
+        assert json.loads(meta_route.calls.last.request.content) == {
+            "collection": "papers",
+            "query": "transformer",
+            "type_boost": "NONE",
+            "cursor": "c1",
+        }
+        with pytest.raises(ValueError, match="type_boost"):
+            await c.search_metadata(query="transformer", type_boost="INVALID")
+
+        sem_res = await c.semantic_search(
+            query="graph neural networks",
+            expand_neighbors=True,
+            max_chunks_per_paper=2,
+            filters={"primary_topic_field": "Computer Science", "access_is_oa": "true"},
+        )
+        assert sem_res["low_confidence"] is True
+        assert json.loads(sem_route.calls.last.request.content) == {
+            "query": "graph neural networks",
+            "expand_neighbors": True,
+            "max_chunks_per_paper": 2,
+            "filters": {"primary_topic_field": "Computer Science", "access_is_oa": "true"},
+        }
+        with pytest.raises(ValueError, match="expand_neighbors"):
+            await c.semantic_search(query="x", expand_neighbors="yes")
+        with pytest.raises(ValueError, match="max_chunks_per_paper"):
+            await c.semantic_search(query="x", max_chunks_per_paper=-1)

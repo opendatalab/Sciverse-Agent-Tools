@@ -18,9 +18,14 @@ node scripts/semantic_search.mjs '{
 Common arguments:
 
 - `query`: required natural-language query.
-- `top_k`: number of chunks; maximum 100. `balanced` truncates to ~50 server-side
-  regardless of `top_k`; `fast` and `quality` reach the requested `top_k`. At most
-  ~3 chunks are returned per paper.
+- `top_k`: number of hits; maximum 100. Production enables two-stage paper-level
+  deduplication by default (`FINAL_PAPER_CAP=1`): each paper occupies one primary
+  slot with secondary passages folded into `extra_chunks` (narrow `doc_id` scopes
+  relax automatically; override via `max_chunks_per_paper`).
+- `expand_neighbors`: optional boolean to concatenate adjacent chunks (`chunk_no ± 1`)
+  around each final Top-K hit for richer context.
+- `max_chunks_per_paper`: optional non-negative integer overriding the per-paper
+  hit cap in final output (`0` = unlimited, `1` = paper-level deduplication).
 - `source_types`: optional `["web"]`, `["pdf"]`, or both.
 - `filters`: optional structured constraints applied at recall time inside both
   retrieval engines (not post-filtering). AND across fields; same-field arrays
@@ -28,26 +33,31 @@ Common arguments:
   `publication_published_date` (value or range `{"gte":..,"lte":..}` /
   `[min,max]`), `publication_venue_name_unified`, `publication_venue_type`,
   `citation_count`, `influential_citation_count`, `lang`, `metadata_type`,
-  `title`, `topics` (`{"dimensions":{"primary_topic":..,
-  "primary_topic_domain":..},"logic":"and|or"}`). Soft semantics: chunks
-  missing that metadata are NOT excluded — treat as a broad constraint, not a
-  hard guarantee. Exception: `doc_id` (64-char lowercase sha256, value or
-  list) is the one HARD filter — hits never leave the given set, an explicit
-  empty list returns empty hits, up to 1000 deduped ids per request
-  (400 `SCOPE_TOO_LARGE` beyond). Build the set from `search_metadata` results
-  to scope semantic search to a candidate corpus. Example:
+  `type`, `indexed_in`, `doi`, `access_is_oa` (`"true"`/`"false"`/`"unknown"`),
+  `primary_topic_field` (26 OpenAlex disciplines), `primary_topic_subfield`,
+  `title`, `topics` (`{"dimensions":{"primary_topic":..,"primary_topic_field":..,
+  "primary_topic_domain":..},"logic":"and|or"}`). Production defaults to strict
+  hard filtering (`SEARCH_STRICT_FILTERS_DEFAULT=true`): chunks missing metadata
+  are excluded (pass `"include_missing": true` inside `filters` to explicitly
+  relax). `doc_id` (64-char lowercase sha256, value or list) is an unconditional
+  HARD scope (unaffected by `include_missing`) — hits never leave the given set,
+  an explicit empty list returns empty hits, up to 1000 deduped ids per request
+  (400 `SCOPE_TOO_LARGE` beyond). Example:
 
   ```bash
   node scripts/semantic_search.mjs '{
     "query": "methods to reduce hallucination in clinical QA",
     "filters": {"publication_published_year": {"gte": 2023},
-                "topics": {"dimensions": {"primary_topic_domain": "Health Sciences"}}}
+                "primary_topic_field": "Medicine",
+                "access_is_oa": "true"}
   }'
   ```
 - `mode`: `fast`, `balanced`, or `quality`.
 
-Use returned `doc_id`, title, chunk text, score, and offset to decide whether to
-expand the original source text.
+Responses may also include `low_confidence: true` and `top1_rerank_score` when
+reranking ran; if all hits fall below the rejection threshold, `hits` is empty
+with `low_confidence: true`. Use returned `doc_id`, title, chunk text, score,
+and `offset` to decide whether to expand the original source text.
 
 ## read_content
 

@@ -36,7 +36,7 @@ class SearchArgs(BaseModel):
     max_snippet_chars: int = Field(600, description='compact 模式下单条 snippet 最大字符数（100-4000，默认 600）。')
     exclude_ids: list[str] | None = Field(None, description='多轮追问时排除已检索过的文献标识列表（兼容 DOI、unique_id 如 paper:10.xxxx/... 或 doc_id）。')
     indexed_in: list[str] | None = Field(None, description='可选，限定论文收录来源白名单（仅 papers，如 ["openalex"]），保留双引擎智能路由。')
-    filters: list[dict[str, Any]] | None = Field(None, description='可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。年份/引用/venue_type/metadata_type 可透传语义通道；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。')
+    filters: list[dict[str, Any]] | None = Field(None, description='可选高级结构化过滤条件；operator 兼容标准名与简写（eq/ne/gt/gte/lt/lte/in/nin/contains/match/match_phrase）。论文场景下年份/日期/引用/venue_type/metadata_type/type/indexed_in/doi/language/精确期刊/一级学科(primary_topic.field.display_name)/access_is_oa 合法条件均可无损透传语义通道并经权威回表复核；按作者筛选用 author + match（勿把作者名写进 query），按会议简称筛选用 publication_venue_name_unified + match_phrase（勿对简称用 eq）。')
     sort: list[dict[str, Any]] | None = Field(None, description='可选排序规则；order 兼容标准名（SORT_ORDER_DESC/ASC）与简写（desc/asc）。')
     facets: list[dict[str, Any]] | None = Field(None, description='可选分面聚合字段列表。')
     fields: list[str] | None = Field(None, description='可选返回字段投影列表（如 ["fwci", "concepts"]）；compact 模式下也会保留此处显式请求的扩展字段。')
@@ -47,11 +47,13 @@ class SearchTool(BaseTool):
     name: str = "search"
     description: str = """Sciverse 统一学术检索默认首选入口。自动识别关键词、DOI、arXiv ID、完整论文标题、
 参考文献、布尔式与中英文自然语言科研问题，在结构化检索与语义片段检索间智能路由、
-自动跨版本去重并支持异常回退；支持将年份/引用/venue_type/metadata_type 过滤无损透传至语义通道。
+自动跨版本去重并支持超时/零命中/低置信度安全回退（未补位低置信结果会标记 route.low_confidence=true）。
 覆盖论文（papers，默认）及图书、专利、作者、期刊来源五大集合。
-支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、citation_count、
-publication_venue_type、metadata_type、language（EQ/IN）及精确 publication_venue_name_unified（EQ/IN）
-过滤无损透传至语义检索。
+论文场景下支持将 publication_published_year、publication_published_date（YYYY-MM-DD 精确日期）、
+citation_count、publication_venue_type、metadata_type、type（EQ/CONTAINS/IN）、
+indexed_in（EQ/CONTAINS/IN）、doi（EQ/IN）、language（EQ/IN）、
+publication_venue_name_unified（EQ/IN）、primary_topic.field.display_name（26 个一级学科，EQ/IN）
+与 access_is_oa（EQ/IN）过滤无损透传至语义检索，并自动做权威元数据回表硬约束核验。
 常规检索一律优先使用本工具（默认返回 compact 轻量视图与 10 条结果，保留 authors、publication_published_year、
 publication_published_date、citation_count、unique_id、doc_id、offset 与 page_no 等多跳锚点，
 语义命中可直接传入 read_content(doc_id, offset=max(0, offset-800)) 在命中片段周边扩窗）。
@@ -83,7 +85,8 @@ class SearchMetadataArgs(BaseModel):
     page_size: int = Field(25, description='每页条数。省略时为服务端默认 25（SDK / MCP 不注入默认值）；工具层上限 50。')
     freshness_boost: str = Field('NONE', description='模糊搜索新鲜度加权：结果偏向新文献（仅 query 非空时生效；传排序\n（sort_by_year 非 none / sort_advanced）时被忽略，硬排优先）。\nMILD: 近 10 年加权，适合日常查文献；STRONG: 近 3 年加权，适合跟踪\n研究方向 / 追最新进展。与 impact_boost / language_affinity 可叠加\n（均为乘法因子）。boost 生效时为浅翻页：不产 next_cursor、不支持\ncursor 深翻页。\n')
     impact_boost: str = Field('NONE', description='模糊搜索影响力加权：高被引文献在保留相关性的前提下上浮（仅 query\n非空时生效；传排序时被忽略）。MILD: 轻度上浮，相关性仍主导；\nSTRONG: 明显偏向高被引。引用因子有界、零被引中性（不会归零）。\n与 freshness_boost / language_affinity 可叠加；boost 生效时为浅翻页。\n')
-    language_affinity: str = Field('NONE', description='模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters_advanced 的 language 字段（如 {"field":"language","value":"en"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n')
+    language_affinity: str = Field('NONE', description='模糊搜索语言亲和加权：非 query 语言的结果降序、但不排除（仅 query\n非空时生效；传排序时被忽略）。目标语言由服务端从 query 文本判定\n（假名→ja / 谚文→ko / 汉字→zh / 拉丁→en，其他书写系统不生效）；\n语言未知的文献保持中性不降权。MILD: 非目标语言 ×0.5，跨语言强相关\n结果仍可上浮；STRONG: ×0.2，几乎只看目标语言。与 freshness_boost /\nimpact_boost / type_boost 可叠加；boost 生效时为浅翻页。要硬排除某语言请改用\nfilters 的 language 字段（如 {"field":"language","value":"en"}，\n软硬两层语义不同：本参数只调序，filter 直接排除）。\n')
+    type_boost: str = Field('MILD', description='模糊搜索文献类型分级加权（仅 collection=papers、query 非空、未传 sort、未传 cursor 且 filters 未显式限定 type 时生效）。默认 MILD：压制撤稿/勘误/非正文噪音并轻度偏好核心学术论文；需要纯 BM25 或 cursor 深翻页时请显式传 NONE。可与 freshness_boost / impact_boost / language_affinity 叠加。')
     filters: list[dict[str, Any]] | None = Field(None, description='按当前实体 catalog 的字段能力填写。')
     sort: list[dict[str, Any]] | None = Field(None, description='按当前实体 catalog 的字段能力填写。')
     cursor: str | None = Field(None, description='使用上页 next_cursor 原样续查，保持查询条件不变；不与 page>1 共用。')
@@ -108,9 +111,11 @@ class SearchMetadataTool(BaseTool):
 class SemanticSearchArgs(BaseModel):
     model_config = ConfigDict(extra='forbid')
     query: str = Field(..., description='自然语言查询，1-200 字最佳。')
-    top_k: int = Field(10, description='返回命中条数上限，合法 1-100（服务端校验，超出报 400）。\n实际条数还受 mode 影响：balanced 单路混合召回在服务端固定截到约 50 条，\ntop_k 超过 50 时多出的部分不会返回；fast 与 quality 可取到 top_k。\n另外同一篇论文最多返回约 3 个 chunk，因此高 top_k 需要命中足够多的不同论文。\n')
+    top_k: int = Field(10, description='返回命中条数上限，合法 1-100（服务端校验，超出报 400）。\n线上默认启用两阶段篇级去重（FINAL_PAPER_CAP=1）：最终每篇论文占 1 个主坑位，\n同论文次优正文切片折叠进 extra_chunks（窄 doc_id 硬 scope 自动豁免）；\n如需单篇论文返回多条独立切片，可显式传 max_chunks_per_paper。\n')
+    expand_neighbors: bool | None = Field(None, description='可选：是否对最终 Top-K 命中拼接相邻切片（chunk_no±1）以补全上下文；省略时遵循服务端默认配置。')
+    max_chunks_per_paper: int | None = Field(None, description='可选：最终输出中单篇论文最多返回的独立切片数（0 表示不限，1 表示强制每篇论文 1 条并折叠次优切片到 extra_chunks）；省略时遵循服务端 FINAL_PAPER_CAP。')
     source_types: list[str] | None = Field(None, description='')
-    filters: dict[str, Any] | None = Field(None, description='结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n⚠️ 宽松（软）语义：chunk 侧元数据缺失的文档不会被排除——例如按年份过滤时，\n缺年份信息的 chunk 仍可能返回。需要严格范围保证时勿当硬约束使用，\n表述结论时注明范围为"近似过滤"。\n数值/日期字段支持区间：{"gte":2020,"lte":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{"author":["Hinton"],"publication_published_year":{"gte":2023},\n    "topics":{"dimensions":{"primary_topic_domain":"Health Sciences"}}}\n')
+    filters: dict[str, Any] | None = Field(None, description='结构化过滤（可选）。在召回阶段与语义检索同时生效（ES+Milvus 双引擎下推，\n不是结果后过滤）；多个字段之间 AND，同一字段传数组时数组内 OR。\n生产默认启用严格硬过滤（SEARCH_STRICT_FILTERS_DEFAULT=true）：缺失/空/0 值文档不放行；\n如需局部放宽以保留元数据缺失文档，可在 filters 中显式传 "include_missing": true。\n数值/日期字段支持区间：{"gte":2020,"lte":2025} 或 [min,max]（null 表示一侧不限）；\n日期接受 YYYY / YYYY-MM / YYYY-MM-DD。\n实际可用字段受账号字段权限约束；未知字段服务端返回 400。\n例：{"author":["Hinton"],"publication_published_year":{"gte":2023},\n    "primary_topic_field":"Computer Science","access_is_oa":"true"}\n')
     mode: str = Field('balanced', description='fast = 仅关键词召回 (~200ms)；balanced = 混合检索 (~600ms)；quality = LLM 改写 + 混合 (~2-4s)。\n')
 
 

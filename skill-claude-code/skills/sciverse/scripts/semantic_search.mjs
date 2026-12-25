@@ -18,6 +18,19 @@ if (!args.query) {
 }
 
 const { mode, ...rest } = args;
+if (rest.expand_neighbors !== undefined && typeof rest.expand_neighbors !== "boolean") {
+  console.error("[semantic_search] expand_neighbors 必须是布尔值。");
+  process.exit(2);
+}
+if (
+  rest.max_chunks_per_paper !== undefined &&
+  (typeof rest.max_chunks_per_paper !== "number" ||
+    !Number.isInteger(rest.max_chunks_per_paper) ||
+    rest.max_chunks_per_paper < 0)
+) {
+  console.error("[semantic_search] max_chunks_per_paper 必须是非负整数。");
+  process.exit(2);
+}
 let body = rest;
 if (mode !== undefined && mode !== null) {
   const mapped = MODE_MAP[mode];

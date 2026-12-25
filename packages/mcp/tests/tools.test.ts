@@ -289,6 +289,46 @@ describe("executeTool", () => {
       response_profile: "compact",
     });
   });
+
+  it("search_metadata 支持 type_boost 且拒绝非法值；semantic_search 支持 expand_neighbors 与 max_chunks_per_paper", async () => {
+    const captured = mockFetch(200, { results: [], total_count: 0 });
+    const okMeta = await executeTool(CONFIG, "search_metadata", {
+      query: "transformer",
+      type_boost: "NONE",
+      cursor: "next-1",
+    });
+    expect(okMeta.isError).toBe(false);
+    expect(JSON.parse(captured[0]!.init.body as string)).toEqual({
+      collection: "papers",
+      query: "transformer",
+      type_boost: "NONE",
+      cursor: "next-1",
+    });
+
+    const badMeta = await executeTool(CONFIG, "search_metadata", {
+      query: "transformer",
+      type_boost: "WRONG",
+    });
+    expect(badMeta.isError).toBe(true);
+
+    const capturedSem = mockFetch(200, { hits: [], low_confidence: false });
+    const okSem = await executeTool(CONFIG, "semantic_search", {
+      query: "gnn",
+      expand_neighbors: true,
+      max_chunks_per_paper: 2,
+      filters: { primary_topic_field: "Computer Science", access_is_oa: "true" },
+    });
+    expect(okSem.isError).toBe(false);
+    expect(JSON.parse(capturedSem[0]!.init.body as string)).toEqual({
+      query: "gnn",
+      expand_neighbors: true,
+      max_chunks_per_paper: 2,
+      filters: { primary_topic_field: "Computer Science", access_is_oa: "true" },
+    });
+
+    expect((await executeTool(CONFIG, "semantic_search", { query: "x", expand_neighbors: "true" })).isError).toBe(true);
+    expect((await executeTool(CONFIG, "semantic_search", { query: "x", max_chunks_per_paper: -1 })).isError).toBe(true);
+  });
 });
 
 describe("tool implementation coverage (guard)", () => {

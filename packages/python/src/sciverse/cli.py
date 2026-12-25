@@ -146,6 +146,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
         if args.freshness_boost != "NONE": kwargs["freshness_boost"] = args.freshness_boost
         if args.impact_boost != "NONE": kwargs["impact_boost"] = args.impact_boost
         if args.language_affinity != "NONE": kwargs["language_affinity"] = args.language_affinity
+        if args.type_boost is not None: kwargs["type_boost"] = args.type_boost
         if args.allow_relaxation is not None: kwargs["allow_relaxation"] = args.allow_relaxation
         kwargs["page"] = args.page
         kwargs["page_size"] = args.page_size
@@ -159,7 +160,7 @@ def _cmd_search_metadata(args: argparse.Namespace) -> int:
     async def _do(client):
         fields = (
             "query", "collection", "filters", "sort", "fields", "page", "page_size",
-            "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity",
+            "cursor", "facets", "allow_relaxation", "freshness_boost", "impact_boost", "language_affinity", "type_boost",
         )
         kwargs = {field: getattr(args, field) for field in fields if getattr(args, field) is not None}
         _print_json(await client.search_metadata(**kwargs))
@@ -176,6 +177,10 @@ def _cmd_semantic_search(args: argparse.Namespace) -> int:
             kwargs["filters"] = args.filters
         if args.source_types is not None:
             kwargs["source_types"] = args.source_types
+        if args.expand_neighbors is not None:
+            kwargs["expand_neighbors"] = args.expand_neighbors
+        if args.max_chunks_per_paper is not None:
+            kwargs["max_chunks_per_paper"] = args.max_chunks_per_paper
         r = await client.semantic_search(**kwargs)
         _print_json(r)
 
@@ -310,6 +315,9 @@ def _build_parser() -> argparse.ArgumentParser:
     search.add_argument("--language-affinity", choices=["NONE", "MILD", "STRONG"], default="NONE",
                         dest="language_affinity",
                         help="模糊搜索语言亲和加权：非 query 语言结果降序（不排除）；MILD=×0.5 / STRONG=×0.2。仅 query 非空时生效")
+    search.add_argument("--type-boost", choices=["NONE", "MILD", "STRONG"], default=None,
+                        dest="type_boost",
+                        help="模糊搜索文献类型分级加权（后端默认 MILD 压制撤稿/非正文噪音；纯 BM25 或 cursor 深翻页请传 NONE）")
     search.add_argument("--allow-relaxation", action=argparse.BooleanOptionalAction, default=None,
                         dest="allow_relaxation", help="请求级 CJK 自动放宽开关（--no-allow-relaxation 禁用）")
     search.add_argument("--page", type=int, default=1, help="页码，从 1 开始")
@@ -329,7 +337,7 @@ def _build_parser() -> argparse.ArgumentParser:
     metadata.add_argument("--cursor", help="上页返回的 next_cursor")
     metadata.add_argument("--allow-relaxation", action=argparse.BooleanOptionalAction, default=None,
                           dest="allow_relaxation", help="请求级 CJK 自动放宽开关（--no-allow-relaxation 禁用）")
-    for field in ("freshness-boost", "impact-boost", "language-affinity"):
+    for field in ("freshness-boost", "impact-boost", "language-affinity", "type-boost"):
         metadata.add_argument(f"--{field}", choices=["NONE", "MILD", "STRONG"])
     metadata.set_defaults(func=_cmd_search_metadata)
 
@@ -346,6 +354,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sem.add_argument("--filters", type=json.loads, help="结构化过滤 JSON 对象")
     sem.add_argument("--source-types", nargs="+", choices=["web", "pdf"], dest="source_types",
                      help="限制 chunk 来源类型（web / pdf）")
+    sem.add_argument("--expand-neighbors", action=argparse.BooleanOptionalAction, default=None,
+                     dest="expand_neighbors", help="是否对 Top-K 命中拼接相邻 chunk（chunk_no±1）")
+    sem.add_argument("--max-chunks-per-paper", type=int, default=None, dest="max_chunks_per_paper",
+                     help="单篇论文最终返回切片上限（0=不限，1=篇级去重折叠到 extra_chunks）")
     sem.set_defaults(func=_cmd_semantic_search)
 
     rel = sub.add_parser(

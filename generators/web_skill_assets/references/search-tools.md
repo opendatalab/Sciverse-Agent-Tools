@@ -23,7 +23,7 @@ Key arguments:
 - `sub_queries`: Optional LLM query-rewriting fan-out (`0`–`5`, papers only; e.g. `3` for complex natural-language research questions). The server automatically extends the semantic timeout budget when enabled.
 - `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, preserves multi-hop anchors including `publication_published_year`, `publication_published_date` when present, `citation_count`, `unique_id`, `doc_id`, `offset`/`page_no`, `has_fulltext`, and generates `snippet`/`snippet_source`) or `standard`.
 - `exclude_ids`: List of seen DOIs, `unique_id`s, or `doc_id`s to skip in multi-turn follow-up searches.
-- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`/`lt`/`match`/`match_phrase`; `sort[].order` accepts `desc`/`asc`). In `papers`, semantic retrieval natively accepts `publication_published_year`, `publication_published_date`, `citation_count`, `publication_venue_type`, `metadata_type`, `language` (`EQ`/`IN`), and exact `publication_venue_name_unified` (`EQ`/`IN`).
+- `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`/`lt`/`match`/`match_phrase`; `sort[].order` accepts `desc`/`asc`). In `papers`, semantic retrieval natively accepts `publication_published_year`, `publication_published_date`, `citation_count`, `publication_venue_type`, `metadata_type`, `type` (`EQ`/`CONTAINS`/`IN`), `indexed_in` (`EQ`/`CONTAINS`/`IN`), `doi` (`EQ`/`IN`), `language` (`EQ`/`IN`), exact `publication_venue_name_unified` (`EQ`/`IN`), `primary_topic.field.display_name` (`EQ`/`IN`, 26 disciplines), and `access_is_oa` (`EQ`/`IN`) with authoritative hydration verification. If `route.low_confidence` is `true`, reformulate the query or relax filters.
 
 ### Filtering & Citation Pitfalls
 
@@ -84,13 +84,14 @@ Common arguments:
   and recent papers instead.
 - `sort`: `[{field, order}]` — sort by any sortable field (e.g. authors by
   `cited_by_count`, sources by `works_count`). `order` is `SORT_ORDER_DESC` / `SORT_ORDER_ASC`.
-- `freshness_boost` / `impact_boost` / `language_affinity`: soft ranking boosts
+- `freshness_boost` / `impact_boost` / `language_affinity` / `type_boost`: soft ranking boosts
   (`NONE`/`MILD`/`STRONG`, stackable multiplicative factors). Freshness biases toward
   recent papers (MILD=10-year decay, STRONG=3-year); impact floats highly-cited papers
-  (bounded, zero-citation neutral); language affinity demotes (never excludes) results
+  (bounded, zero-citation neutral, enhanced with FWCI/percentile); language affinity demotes (never excludes) results
   not in the query's language — target language detected from the query text,
-  unknown-language papers stay neutral; to hard-exclude a language use
-  `filters` on `language` instead. All three: only effective when `query` is
+  unknown-language papers stay neutral; `type_boost` defaults to `MILD` on papers to demote
+  retractions/paratext/errata (pass `NONE` for pure BM25 or `cursor` deep pagination).
+  To hard-exclude a language use `filters` on `language` instead. All four: only effective when `query` is
   non-empty; ignored when any sort is set; shallow paging while active (no `next_cursor`).
 - `allow_relaxation`: request-level boolean toggle (default `true`). Pass `false` to disable
   automatic CJK relaxation and enforce strict keyword matching.
