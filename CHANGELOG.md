@@ -1,3 +1,9 @@
+## [1.6.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.5.0...v1.6.0) (2026-12-25)
+
+### Features
+
+* **search,skills:** sync v1.6 hard-filter contract, type_boost, 12 passthrough filters and semantic controls ([#48](https://github.com/opendatalab/Sciverse-Agent-Tools/issues/48)) ([9c7e2a7](https://github.com/opendatalab/Sciverse-Agent-Tools/commit/9c7e2a78db79d8bff14c265e8f7cc57ef9cfda47))
+
 ## [1.5.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.4.0...v1.5.0) (2026-12-09)
 
 ### Features
