@@ -180,14 +180,23 @@ search(query="How do solid-state electrolytes stabilize interfaces?", year_from=
     └─▶ follow-up turn: search(..., exclude_ids=[...seen DOIs...])
 ```
 
-**High-recall literature discovery (multi-hop):**
+**High-recall literature discovery (multi-hop + criteria reranking):**
 
 ```
-search(query="...", mode="rrf", sub_queries=3, page_size=20)
-    └─▶ follow-up turn with exclude_ids=[...seen DOIs...]
+# Decompose the request into atomic verifiable criteria first, then recall broadly:
+search(query="...", mode="rrf", sub_queries=3, page_size=20, max_snippet_chars=1800)
+    └─▶ follow-up turn with exclude_ids=[...seen DOIs...], max_snippet_chars=1800
     └─▶ citation snowballing: list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")
     └─▶ fulltext verification: read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)
+    └─▶ screen & rank pooled candidates by atomic criteria fit (NOT citation_count) with grounded excerpts
 ```
+
+**Intent routing & output discipline:**
+
+- **Known-item / specific paper** (explicit paper, model, dataset, or exact author+method): return **only** the verified originating paper(s) (typically 1–2, max 3); exclude derivative or citing works.
+- **Structured metadata set** (author, venue, year/date cutoff, OA/field, citation graph): enforce hard constraints via `filters` / `list_paper_relations` and verify every returned paper against them.
+- **Full-text experimental needle** (specific value, biological target/assay, ablation detail): use `max_snippet_chars=1800` + `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` to confirm in full text.
+- **Broad multi-criteria survey**: recall broadly (`mode="rrf"`, `sub_queries=3`, `exclude_ids`, citation snowballing), score candidates against each atomic criterion using retrieved snippets/abstracts, rank by criteria fit (do not sort/prune by `citation_count` unless seminal works are requested), and attach grounded excerpts.
 
 **Filter by author or venue (avoid common pitfalls):**
 

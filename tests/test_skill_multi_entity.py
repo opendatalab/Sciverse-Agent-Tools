@@ -188,6 +188,7 @@ def test_unified_search_script_defaults_and_year_translation():
         'year_from': 2023,
         'year_to': 2025,
         'sub_queries': 3,
+        'max_snippet_chars': 1800,
         'exclude_ids': ['10.1000/seen'],
     })
     assert result.returncode == 0, result.stderr
@@ -199,6 +200,7 @@ def test_unified_search_script_defaults_and_year_translation():
         'page_size': 10,
         'sub_queries': 3,
         'response_profile': 'compact',
+        'max_snippet_chars': 1800,
         'exclude_ids': ['10.1000/seen'],
         'filters': [
             {'field': 'publication_published_year', 'operator': 'FILTER_OP_GTE', 'value': 2023},
@@ -212,6 +214,8 @@ def test_unified_search_script_defaults_and_year_translation():
     {'collection': 'patents', 'year_from': 2022},
     {'collection': 'patents', 'sub_queries': 3},
     {'query': 'x', 'sub_queries': 6},
+    {'query': 'x', 'max_snippet_chars': 50},
+    {'query': 'x', 'max_snippet_chars': 5000},
     {'mode': 'invalid'},
     {'response_profile': 'full'},
 ])
@@ -235,8 +239,19 @@ def test_generated_skills_include_offset_and_filter_guidance():
         assert 'access_is_oa' in text, rel
         assert 'low_confidence' in text, rel
         assert 'type_boost' in text, rel
+        assert 'max_snippet_chars=1800' in text, rel
+        assert 'atomic' in text and 'citation_count' in text, rel
+        assert 'Known-item' in text, rel
         assert 'Soft semantics:' not in text, rel
         assert 'soft semantics:' not in text, rel
+
+    web_skill = (root / 'generators/web_skill_assets/SKILL.md.template').read_text(encoding='utf-8')
+    web_workflows = (root / 'generators/web_skill_assets/references/workflows.md').read_text(encoding='utf-8')
+    web_search_tools = (root / 'generators/web_skill_assets/references/search-tools.md').read_text(encoding='utf-8')
+    assert 'max_snippet_chars' in web_skill and 'citation_count' in web_skill
+    assert 'Query-Intent Routing & Ranking Discipline' in web_workflows
+    assert 'max_snippet_chars=1800' in web_workflows
+    assert 'max_snippet_chars' in web_search_tools
 
 
 def test_metadata_type_boost_and_semantic_new_params():

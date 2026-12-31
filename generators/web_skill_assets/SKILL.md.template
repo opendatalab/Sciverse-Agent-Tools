@@ -23,12 +23,13 @@ tool protocol. Keep answers grounded in returned `doc_id`, title, and excerpts.
 
 ## Default Workflow
 
-1. For general search (keywords, DOIs, exact titles, citation strings, or natural-language questions), start with `search` (defaults to `compact` profile and `page_size=10`; supports `year_from`/`year_to`, `sub_queries`, and `exclude_ids`).
-2. For ambiguous field names or enum values before complex filtering, call `list_catalog`.
-3. For complex multi-field filtering, `facets`, or `cursor` deep pagination, use `search_metadata`.
-4. When raw passage-level chunks scoped by `filters.doc_id` are strictly needed, use `semantic_search`.
-5. For promising hits with `has_fulltext: true` / `doc_id`, expand context with `read_content` — if the hit returns a passage `offset`, pass `offset = max(0, hit.offset - 800)` instead of defaulting to `0`.
-6. For figures or tables referenced by Markdown image placeholders, use `get_resource`.
+1. Identify the query intent first (known-item paper lookup, structured metadata set, full-text experimental detail, or broad multi-criteria survey) so recall breadth and output size match the task — see [references/workflows.md](references/workflows.md).
+2. For general search (keywords, DOIs, exact titles, citation strings, or natural-language questions), start with `search` (defaults to `compact` profile and `page_size=10`; supports `year_from`/`year_to`, `sub_queries`, `max_snippet_chars`, and `exclude_ids`). For deep literature surveys or multi-criteria screening, pass `max_snippet_chars: 1800` so abstracts and matched passages are not truncated at 600 chars.
+3. For ambiguous field names or enum values before complex filtering, call `list_catalog`.
+4. For complex multi-field filtering, `facets`, or `cursor` deep pagination, use `search_metadata`.
+5. When raw passage-level chunks scoped by `filters.doc_id` are strictly needed, use `semantic_search`.
+6. For promising hits with `has_fulltext: true` / `doc_id`, expand context with `read_content` — if the hit returns a passage `offset`, pass `offset = max(0, hit.offset - 800)` instead of defaulting to `0`.
+7. For figures or tables referenced by Markdown image placeholders, use `get_resource`.
 
 ## Guardrails
 
@@ -38,6 +39,9 @@ tool protocol. Keep answers grounded in returned `doc_id`, title, and excerpts.
 - **Never put `title` in `filters` with `FILTER_OP_MATCH` / `FILTER_OP_MATCH_PHRASE`** (`title` only supports exact/contains operators); search by paper title via `search(query=...)`.
 - **Do not use `FILTER_OP_EQ` on venue abbreviations** (e.g. `ACL`, `NeurIPS`, `NAACL`); use `publication_venue_name_unified` with `FILTER_OP_MATCH_PHRASE` or inspect canonical venue names via `list_catalog`.
 - **Fallback when `list_paper_relations` returns 0 or >10,000 citations**: some preprint/arXiv records lack graph edges; check the published venue version or query `search_metadata` with `{"field":"references_unique_id","operator":"FILTER_OP_CONTAINS","value":"<unique_id>"}`.
+- **Keep known-item lookups tight**: when the user names a specific paper, model, benchmark, dataset, or exact author combination, return only the verified originating paper(s) (typically 1–2, at most 3) — do not dilute precision with derivative or follow-up works that merely cite or apply it.
+- **Rank broad surveys by criteria fit, not citation count**: after multi-round recall, score candidates against each atomic user requirement using retrieved abstracts/snippets and rank by criteria fit; do not sort or prune open-topic surveys by `citation_count` (unless the user asks for seminal/most-cited works), as older high-citation surveys crowd out newer exact matches.
+- **Ground recommendations in retrieved evidence**: attach verified abstract/passage excerpts alongside `doc_id`, title, year, and DOI rather than relying on memory.
 - Prefer exact filters only after checking the catalog when field names are
   uncertain.
 - Run bundled scripts from this skill directory, or use absolute paths to the
