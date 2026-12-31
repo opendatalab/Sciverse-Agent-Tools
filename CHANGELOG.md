@@ -1,3 +1,9 @@
+## [1.7.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.6.0...v1.7.0) (2026-12-31)
+
+### Features
+
+* **skills:** add query-intent routing, criteria reranking, and rich-snippet guidance ([#51](https://github.com/opendatalab/Sciverse-Agent-Tools/issues/51)) ([eec4d67](https://github.com/opendatalab/Sciverse-Agent-Tools/commit/eec4d67058a904b0a1ed6709ce493cfc73896e3c))
+
 ## [1.6.0](https://github.com/opendatalab/Sciverse-Agent-Tools/compare/v1.5.0...v1.6.0) (2026-12-25)
 
 ### Features
