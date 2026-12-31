@@ -22,6 +22,7 @@ Key arguments:
 - `mode`: `auto` (default), `rrf` (dual-engine fusion), `meta`, or `agentic`.
 - `sub_queries`: Optional LLM query-rewriting fan-out (`0`–`5`, papers only; e.g. `3` for complex natural-language research questions). The server automatically extends the semantic timeout budget when enabled.
 - `response_profile`: `compact` (default — strips JATS/XML tags, deduplicates authors up to 5 with `authors_count`, preserves multi-hop anchors including `publication_published_year`, `publication_published_date` when present, `citation_count`, `unique_id`, `doc_id`, `offset`/`page_no`, `has_fulltext`, and generates `snippet`/`snippet_source`) or `standard`.
+- `max_snippet_chars`: Maximum characters per `snippet` in `compact` mode (`100`–`4000`, default `600`). Keep the default for quick lookups; pass `1500`–`1800` for deep literature surveys, full-text needle finding, or multi-criteria screening so key method/result statements are preserved for downstream verification.
 - `exclude_ids`: List of seen DOIs, `unique_id`s, or `doc_id`s to skip in multi-turn follow-up searches.
 - `filters` / `sort` / `facets` / `fields` / `cursor` / `indexed_in`: Optional structured controls (`filters[].operator` accepts shorthands such as `gte`/`eq`/`lt`/`match`/`match_phrase`; `sort[].order` accepts `desc`/`asc`). In `papers`, semantic retrieval natively accepts `publication_published_year`, `publication_published_date`, `citation_count`, `publication_venue_type`, `metadata_type`, `type` (`EQ`/`CONTAINS`/`IN`), `indexed_in` (`EQ`/`CONTAINS`/`IN`), `doi` (`EQ`/`IN`), `language` (`EQ`/`IN`), exact `publication_venue_name_unified` (`EQ`/`IN`), `primary_topic.field.display_name` (`EQ`/`IN`, 26 disciplines), and `access_is_oa` (`EQ`/`IN`) with authoritative hydration verification. If `route.low_confidence` is `true`, reformulate the query or relax filters.
 
@@ -187,9 +188,7 @@ node scripts/search_metadata.mjs '{
 
 ## Result Handling
 
-Return concise paper lists unless the user asks for exhaustive output. Preserve
-`doc_id`, title, authors, venue, year, DOI when present, and explain which
-filters were used.
+Match output size and ranking to the user's query intent (see `references/workflows.md`): return only the verified 1–2 originating papers for known-item lookups, strictly verify hard metadata constraints for metadata-set queries, and screen multi-criteria surveys by atomic criteria fit rather than `citation_count`. Preserve `doc_id`, title, authors, venue, year, DOI, and grounded abstract/passage evidence excerpts when present, and explain which filters were used.
 
 ### Patents
 

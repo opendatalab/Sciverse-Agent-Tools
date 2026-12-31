@@ -210,13 +210,15 @@ search(query="How do solid-state electrolytes stabilize lithium metal interfaces
     └─▶ follow-up turn: pass exclude_ids=[...seen DOIs...] to avoid duplicates
 ```
 
-**0b. Broad / high-recall literature discovery (multi-hop):**
+**0b. Broad / high-recall literature discovery (multi-hop + criteria reranking):**
 
 ```
-search(query="...", mode="rrf", sub_queries=3, page_size=20)
-    └─▶ follow-up reformulated search(..., exclude_ids=[...seen DOIs...])
+# Decompose the request into atomic verifiable criteria first, then recall broadly:
+search(query="...", mode="rrf", sub_queries=3, page_size=20, max_snippet_chars=1800)
+    └─▶ follow-up reformulated search(..., exclude_ids=[...seen DOIs...], max_snippet_chars=1800)
     └─▶ snowball from top seeds: list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")
     └─▶ expand matched evidence: read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)
+    └─▶ screen & rank pooled candidates by atomic criteria fit (NOT citation_count) with grounded excerpts
 ```
 
 **0c. Filter by author or venue (avoid common pitfalls):**
@@ -227,6 +229,13 @@ search(query="", filters=[{field: "author", operator: "match", value: "Geoffrey 
 # Avoid exact EQ on venue abbreviations (ACL / NeurIPS / NAACL) — use match_phrase or check list_catalog:
 search(query="diffusion models", filters=[{field: "publication_venue_name_unified", operator: "match_phrase", value: "Neural Information Processing Systems"}])
 ```
+
+**0d. Match retrieval & output size to query intent:**
+
+- **Known-item / specific paper** (user names a specific paper, model, dataset, or exact author+method): return **only** the verified originating paper(s) (typically 1–2, max 3); exclude derivative or citing works.
+- **Structured metadata set** (author, venue, year/date cutoff, OA/field, citation graph): enforce constraints via `filters` / `list_paper_relations` and verify every hard constraint before presenting.
+- **Full-text experimental needle** (specific value, biological target/assay, ablation detail): use `max_snippet_chars=1800` + `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` to verify in full text.
+- **Broad multi-criteria survey**: recall broadly (`mode="rrf"`, `sub_queries=3`, `exclude_ids`, citation snowballing), then score candidates against each atomic criterion and rank by criteria fit (avoid sorting by `citation_count` unless seminal papers are requested).
 
 **1. Natural-language RAG (when raw chunks are strictly required):**
 
@@ -352,7 +361,14 @@ search_metadata(collection="authors", filters=[{field: "orcid", operator: "FILTE
 
 ## Notes for Claude
 
-- **Always cite** `doc_id` and `title` when surfacing paper-based facts.
+- **Always cite** `doc_id` and `title` when surfacing paper-based facts, and attach
+  grounded abstract/passage excerpts rather than summarizing from memory.
+- **Match output discipline to intent**: for known-item lookups (explicit paper/model/
+  dataset/author), return only the verified originating 1–2 papers (max 3) without
+  derivative/citing dilution. For broad multi-criteria surveys, pass
+  `max_snippet_chars=1800` on `search` to avoid 600-char snippet truncation, score
+  candidates against each atomic criterion, and rank by criteria fit rather than
+  `citation_count` (unless the user asks for seminal/most-cited works).
 - **Prefer `search` by default**: it automatically routes keywords, DOIs, exact
   titles, citation strings, and natural-language questions (even with `year_from`/`year_to`),
   and returns a compact token-saving view (`has_fulltext`, cleaned `snippet`).

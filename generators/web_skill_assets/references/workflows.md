@@ -7,14 +7,26 @@
 3. For follow-up rounds, pass previously seen identifiers in `exclude_ids` to fetch fresh papers without overlap.
 4. For papers with `has_fulltext: true`, call `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` when `offset` is present (so you expand around the matched evidence instead of reading only the introduction at `offset=0`), or call `list_paper_relations(unique_id, ...)` to inspect citations/references.
 
+## Query-Intent Routing & Ranking Discipline
+
+Before choosing retrieval depth and output size, classify the user's request into one of four patterns:
+
+| Intent | Typical signal | Retrieval strategy | Output & ranking discipline |
+| --- | --- | --- | --- |
+| **Known-item / specific paper** | Names a specific paper, model, dataset, benchmark, unique title fragment, or exact author + method | `search(query=..., mode="auto")` or DOI/author filter; verify title, authors, and year | Return **only** the verified originating paper(s) (typically 1–2, max 3). Strictly exclude derivative, survey, or follow-up works that merely cite or apply the method. |
+| **Structured metadata set** | Defined by hard constraints: specific author(s), venue/journal family, year or exact date cutoff, OA/field, or papers citing/cited by a seed work | Put authors in `filters` (`author` + `FILTER_OP_MATCH`, never in `query`); use `FILTER_OP_MATCH_PHRASE` for venues; combine with `list_paper_relations` or `references_unique_id` | Verify every returned paper against every hard constraint (year/date, author, venue, citation link) before presenting. |
+| **Full-text detail / experimental needle** | Asks for a specific experimental measurement, biological target/cell line/phenotype, ablation value, or detail buried inside methods/results | `search(mode="rrf", max_snippet_chars=1800)` or `semantic_search` → `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` | Expand around matched chunk offsets to confirm exact values/mechanisms in full text; keep sufficient verified candidates rather than over-pruning. |
+| **Broad multi-criteria survey** | Open-ended literature discovery combining multiple research constraints | Decompose into atomic criteria; run multi-turn `search(mode="rrf", page_size=20, sub_queries=3, max_snippet_chars=1800)` with `exclude_ids` + citation snowballing | Score pooled candidates against each atomic criterion using retrieved snippets/abstracts and rank by **criteria fit**, **not `citation_count`** (high-citation surveys crowd out exact recent matches unless the user explicitly asks for seminal works). |
+
 ## High-Recall Literature Discovery (Multi-Hop)
 
 Use this pattern when the user asks for a comprehensive set of papers matching multiple research criteria (literature survey, method landscape, or multi-constraint discovery):
 
-1. Decompose the request into orthogonal queries and run `search(mode="rrf", page_size=20, sub_queries=3)` (with `year_from`/`year_to` or exact `publication_published_date` filters in `YYYY-MM-DD` when a date cutoff is required).
+1. Decompose the request into explicit, verifiable **atomic criteria** and orthogonal search queries; run `search(mode="rrf", page_size=20, sub_queries=3, max_snippet_chars=1800)` (with `year_from`/`year_to` or exact `publication_published_date` filters in `YYYY-MM-DD` when a date cutoff is required). Setting `max_snippet_chars=1800` prevents default 600-char truncation from dropping key methodological evidence.
 2. Run 1–2 follow-up `search` turns with reformulated terms and `exclude_ids=[...seen DOIs/unique_ids...]` to broaden coverage without duplicates.
 3. Pick 2–3 highest-relevance seed papers and run `list_paper_relations(unique_id, relation="CITATIONS", sort="CITATION_COUNT_DESC")` and `relation="REFERENCES"` to snowball key follow-up and foundational works missed by lexical/vector recall. If `CITATIONS` returns `0` for a preprint entry, check the published venue record or fall back to `search_metadata` with `references_unique_id` (`FILTER_OP_CONTAINS`).
-4. Verify candidate details in full text via `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)` before ranking and citing.
+4. Verify ambiguous candidates in full text via `read_content(doc_id, offset=max(0, hit.offset - 800), limit=4096)`.
+5. Before finalizing the answer, screen and rerank the pooled candidates against all atomic criteria using retrieved abstracts/snippets: prioritize papers with direct evidence for every requirement (avoid sorting or truncating broad pools by `citation_count`), and present each recommendation with grounded abstract/passage evidence alongside `doc_id`, title, year, and DOI.
 
 ## Natural-Language Research Question (Raw Chunks)
 
